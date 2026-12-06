@@ -1,0 +1,920 @@
+/* Currency conversion is a display-only projection over immutable original stats. */
+((root) => {
+  'use strict';
+  const RATE_DIGITS = 12;
+  const AMOUNT_DIGITS = 6;
+  const DISPLAY_DIGITS = RATE_DIGITS + AMOUNT_DIGITS;
+  const RATE_ONE = 10n ** BigInt(RATE_DIGITS);
+
+  function scaledDecimal(value, digits, signed = false) {
+    const text = String(value);
+    const pattern = signed ? /^-?\d+(?:\.\d+)?$/ : /^\d+(?:\.\d+)?$/;
+    if (text.length > 64 || !pattern.test(text)) throw new Error('common-decimal-invalid');
+    const negative = text.startsWith('-');
+    const [whole, fraction = ''] = (negative ? text.slice(1) : text).split('.');
+    if (fraction.length > digits) throw new Error('common-decimal-digits');
+    const amount = BigInt(whole) * 10n ** BigInt(digits) + BigInt(fraction.padEnd(digits, '0'));
+    return negative ? -amount : amount;
+  }
+
+  function parseRate(value) {
+    const rate = scaledDecimal(value, RATE_DIGITS);
+    if (rate <= 0n) throw new Error('common-rate-positive');
+    return rate;
+  }
+
+  function fixedFraction(numerator, denominator, digits = 2) {
+    const factor = 10n ** BigInt(digits);
+    const absolute = numerator < 0n ? -numerator : numerator;
+    const rounded = (absolute * factor * 2n + denominator) / (2n * denominator);
+    const sign = numerator < 0n && rounded !== 0n ? '-' : '';
+    return `${sign}${rounded / factor}.${String(rounded % factor).padStart(digits, '0')}`;
+  }
+
+  function amountText(row) { return fixedFraction(row.amount, 10n ** BigInt(DISPLAY_DIGITS)); }
+  function hourlyText(row) {
+    return fixedFraction(row.amount * 60n, 10n ** BigInt(DISPLAY_DIGITS) * BigInt(row.played_minutes));
+  }
+
+  // Competition ranking (1, 1, 3): players with exactly equal values share a place.
+  function rankRows(rows, sortBy = 'pnl', grouped = false) {
+    const compare = (a, b) => {
+      if (grouped && a.currency !== b.currency) return a.currency.localeCompare(b.currency);
+      let left, right;
+      if (sortBy === 'hourly') {
+        left = a.amount * BigInt(b.played_minutes);
+        right = b.amount * BigInt(a.played_minutes);
+      } else if (sortBy === 'bb' || sortBy === 'bb_hourly') {
+        left = sortBy === 'bb' ? a.pnl_bb : a.pnl_bb / a.played_minutes;
+        right = sortBy === 'bb' ? b.pnl_bb : b.pnl_bb / b.played_minutes;
+      } else { left = a.amount; right = b.amount; }
+      return left > right ? -1 : left < right ? 1 : 0;
+    };
+    const ranked = rows.slice().sort((a, b) => compare(a, b) || a.player_id.localeCompare(b.player_id));
+    let previous, position = 0;
+    for (const row of ranked) {
+      if (grouped && previous && row.currency !== previous.currency) { previous = undefined; position = 0; }
+      position += 1;
+      row.rank = previous && compare(previous, row) === 0 ? previous.rank : position;
+      previous = row;
+    }
+    return ranked;
+  }
+
+  function rawRanking(stats, sortBy = 'pnl') {
+    return rankRows(stats.map(stat => ({ ...stat, amount: scaledDecimal(stat.pnl, AMOUNT_DIGITS, true) * RATE_ONE })), sortBy, true);
+  }
+
+  function bbRanking(stats, sortBy = 'bb') {
+    const players = new Map();
+    for (const stat of stats) {
+      let row = players.get(stat.player_id);
+      if (!row) {
+        row = { player_id: stat.player_id, player_name: stat.player_name,
+          sessions: 0, played_minutes: 0, pnl_bb: 0 };
+        players.set(stat.player_id, row);
+      }
+      row.sessions += stat.sessions;
+      row.played_minutes += stat.played_minutes;
+      row.pnl_bb += stat.pnl_bb;
+    }
+    const hourly = sortBy === 'hourly' || sortBy === 'bb_hourly';
+    return rankRows([...players.values()], hourly ? 'bb_hourly' : 'bb');
+  }
+
+  function convertedRanking(stats, target, inputs, sortBy = 'pnl') {
+    const currencies = [...new Set(stats.map(stat => stat.currency))];
+    const rates = new Map();
+    const missing = [];
+    for (const source of currencies) {
+      try { rates.set(source, source === target ? RATE_ONE : parseRate(inputs[source] ?? '')); }
+      catch { missing.push(source); }
+    }
+    // Refuse a partial ranking: it would omit PnL or count time from unconverted games.
+    if (missing.length) return { rows: [], missing };
+    const players = new Map();
+    for (const stat of stats) {
+      let row = players.get(stat.player_id);
+      if (!row) {
+        row = { player_id: stat.player_id, player_name: stat.player_name, currency: target,
+          sessions: 0, played_minutes: 0, amount: 0n, pnl_bb: 0 };
+        players.set(stat.player_id, row);
+      }
+      row.sessions += stat.sessions;
+      row.played_minutes += stat.played_minutes;
+      row.amount += scaledDecimal(stat.pnl, AMOUNT_DIGITS, true) * rates.get(stat.currency);
+      row.pnl_bb += stat.pnl_bb;
+    }
+    return { rows: rankRows([...players.values()], sortBy), missing: [] };
+  }
+
+  function selectRanking(stats, target, scope, inputs = {}, sortBy = 'pnl') {
+    if (!target) return { rows: bbRanking(stats, sortBy), missing: [] };
+    if (scope === 'selected') {
+      return { rows: rawRanking(stats.filter(stat => stat.currency === target), sortBy), missing: [] };
+    }
+    return convertedRanking(stats, target, inputs, sortBy);
+  }
+
+  // Advanced filter: conditions joined by AND/OR, where AND binds tighter than OR
+  // (A and B or C = (A and B) or C). Numbers compare exactly against what the table
+  // shows (two decimals for money and BB); the currency field means "has played it".
+  const FILTER_NUMBER_OPS = ['>', '>=', '<', '<=', '==', '!='];
+  const FILTER_FIELDS = ['currency', 'rank', 'sessions', 'hours', 'pnl', 'hourly', 'bb', 'bb_hourly'];
+  const MONEY_FIELDS = new Set(['pnl', 'hourly']);
+
+  function filterNumber(value) {
+    const text = String(value ?? '').trim().replace(/[\u2212\uFE63\uFF0D]/g, '-');
+    const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text) || /^([+-]?)()\.(\d+)$/.exec(text);
+    if (!match || text.length > 64) return null;
+    const [, signText, whole, fraction = ''] = match;
+    const num = BigInt(whole || '0') * 10n ** BigInt(fraction.length) + BigInt(fraction || '0');
+    return { num: signText === '-' ? -num : num, den: 10n ** BigInt(fraction.length) };
+  }
+
+  const bbText = value => (Math.abs(value) < 0.005 ? 0 : value).toFixed(2);
+
+  function filterValue(row, field) {
+    switch (field) {
+      case 'rank': return { num: BigInt(row.rank), den: 1n };
+      case 'sessions': return { num: BigInt(row.sessions), den: 1n };
+      case 'hours': return { num: BigInt(row.played_minutes), den: 60n };
+      case 'pnl': return filterNumber(amountText(row));
+      case 'hourly': return filterNumber(hourlyText(row));
+      case 'bb': return filterNumber(bbText(row.pnl_bb));
+      case 'bb_hourly': return filterNumber(bbText(row.pnl_bb * 60 / row.played_minutes));
+      default: return null;
+    }
+  }
+
+  /** Whether a condition can run in the current mode (`money`: a display currency is chosen). */
+  function filterUsable(condition, money) {
+    if (!FILTER_FIELDS.includes(condition.field)) return false;
+    if (MONEY_FIELDS.has(condition.field) && !money) return false;
+    if (condition.field === 'currency') return ['==', '!='].includes(condition.op) && !!condition.value;
+    return FILTER_NUMBER_OPS.includes(condition.op) && filterNumber(condition.value) !== null;
+  }
+
+  function filterMatches(row, condition, currenciesByPlayer) {
+    if (condition.field === 'currency') {
+      const played = !!currenciesByPlayer.get(row.player_id)?.has(condition.value);
+      return condition.op === '==' ? played : !played;
+    }
+    const left = filterValue(row, condition.field), right = filterNumber(condition.value);
+    const difference = left.num * right.den - right.num * left.den;
+    switch (condition.op) {
+      case '>': return difference > 0n;
+      case '>=': return difference >= 0n;
+      case '<': return difference < 0n;
+      case '<=': return difference <= 0n;
+      case '==': return difference === 0n;
+      default: return difference !== 0n;
+    }
+  }
+
+  /**
+   * Keep rows matching the conditions. An item is either a condition or a group
+   * `{ join, items }` (parentheses), evaluated first and possibly nested. Unusable
+   * conditions (incomplete or not available in this mode) are skipped and counted,
+   * and so are groups left empty by them. Ranks are left untouched.
+   */
+  function advancedFilter(rows, conditions, { money = false, stats = [] } = {}) {
+    let applied = 0, ignored = 0;
+    // Prune to usable items, keeping each item's own join.
+    function prune(items) {
+      const kept = [];
+      for (const item of items) {
+        if (Array.isArray(item.items)) {
+          const inner = prune(item.items);
+          if (inner.length) kept.push({ join: item.join, items: inner });
+        } else if (filterUsable(item, money)) {
+          applied += 1;
+          kept.push(item);
+        } else {
+          ignored += 1;
+        }
+      }
+      return kept;
+    }
+    const tree = prune(conditions);
+    if (!tree.length) return { rows, applied: 0, ignored };
+    const currenciesByPlayer = new Map();
+    for (const stat of stats) {
+      if (!currenciesByPlayer.has(stat.player_id)) currenciesByPlayer.set(stat.player_id, new Set());
+      currenciesByPlayer.get(stat.player_id).add(stat.currency);
+    }
+    // Within one level AND binds tighter than OR; the first item's join is ignored.
+    function matches(row, items) {
+      let any = false, all = true;
+      items.forEach((item, index) => {
+        if (index && item.join === 'or') { any = any || all; all = true; }
+        if (all) all = Array.isArray(item.items) ? matches(row, item.items) : filterMatches(row, item, currenciesByPlayer);
+      });
+      return any || all;
+    }
+    return { rows: rows.filter(row => matches(row, tree)), applied, ignored };
+  }
+
+  const api = { parseRate, convertedRanking, rawRanking, bbRanking, selectRanking, amountText, hourlyText, fixedFraction,
+    advancedFilter, FILTER_FIELDS, FILTER_NUMBER_OPS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (!root.document) return;
+  root.PokerRanking = api;
+
+  const document = root.document;
+  const pageScale = () => Number(root.getComputedStyle?.(document.documentElement)?.zoom) || 1;
+  // The curves page uses the same ranking calculations for season replay.
+  const source = document.getElementById('dashboard-data');
+  if (!source) return;
+  const i18n = root.PokerI18n;
+  const t = i18n.t;
+  const stats = JSON.parse(source.textContent);
+  const currency = document.getElementById('currency-filter');
+  const scope = document.getElementById('ranking-scope');
+  const player = document.getElementById('player-filter');
+  const sort = document.getElementById('ranking-sort');
+  const ratePanel = document.getElementById('exchange-panel');
+  const rateFields = document.getElementById('exchange-fields');
+  const status = document.getElementById('exchange-status');
+  const body = document.querySelector('#stats-table tbody');
+  const posterBtn = document.getElementById('ranking-poster');
+  const reducedMotion = root.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const movingRows = new Map();
+  let rankingReady = false;
+  let currentRows = [];
+  const ratesByTarget = new Map();
+  const currencies = [...new Set(stats.map(stat => stat.currency))].sort();
+  const zero = value => Number(value) === 0;
+  const sign = value => value.startsWith('-') || zero(value) ? value : `+${value}`;
+  const ratio = value => i18n.number(sign((Math.abs(value) < 0.005 ? 0 : value).toFixed(2)));
+  const duration = i18n.duration;
+  const profile = root.PokerPlayerProfile?.attach({ document, i18n,
+    getContext: () => ({ target: currency.value, scope: scope.value, rates: ratesByTarget.get(currency.value) || {} }),
+  });
+
+  function stopRowMotion() {
+    for (const [row, animation] of movingRows) {
+      animation.cancel();
+      row.classList.remove('rank-moving');
+    }
+    movingRows.clear();
+  }
+
+  function rowPositions() {
+    const positions = new Map();
+    if (rankingReady && !reducedMotion?.matches) {
+      const top = body.getBoundingClientRect().top;
+      const scale = pageScale();
+      for (const row of body.children) {
+        positions.set(row, (row.getBoundingClientRect().top - top) / scale);
+      }
+    }
+    // Read the current visual positions before cancelling an interrupted move.
+    stopRowMotion();
+    return positions;
+  }
+
+  function animateRows(before) {
+    rankingReady = true;
+    if (!before.size || reducedMotion?.matches) return;
+    const top = body.getBoundingClientRect().top;
+    const scale = pageScale();
+    // Batch layout reads before starting any animations. Relative positions
+    // ignore page shifts caused by the FX panel, translated headings or scrolling.
+    const moves = Array.from(body.children, row => ({
+      row, delta: before.get(row) - (row.getBoundingClientRect().top - top) / scale,
+    })).filter(({ row, delta }) => typeof row.animate === 'function' && Math.abs(delta) > 0.5);
+    for (const { row, delta } of moves) {
+      row.classList.add('rank-moving');
+      const animation = row.animate([
+        { transform: `translateY(${delta}px)` },
+        { transform: 'translateY(0)' },
+      ], { duration: 350, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      movingRows.set(row, animation);
+      const clear = () => {
+        if (movingRows.get(row) !== animation) return;
+        movingRows.delete(row);
+        row.classList.remove('rank-moving');
+      };
+      animation.onfinish = clear;
+      animation.oncancel = clear;
+    }
+  }
+
+  reducedMotion?.addEventListener?.('change', () => {
+    if (reducedMotion.matches) stopRowMotion();
+  });
+  root.addEventListener?.('resize', stopRowMotion);
+  root.addEventListener?.('pagehide', stopRowMotion);
+
+  const filterRows = document.getElementById('advanced-filter-rows');
+  const filterStatus = document.getElementById('advanced-filter-status');
+  const filterCount = document.getElementById('advanced-filter-count');
+  const wrapButton = document.getElementById('advanced-filter-wrap');
+  // The root list; a group is `{ join, items }` and renders as parentheses.
+  const filterConditions = [];
+  const selectedItems = new Set();
+  let filterResult = { applied: 0, ignored: 0, shown: 0, total: 0 };
+  const OP_LABELS = { '>': '>', '>=': '≥', '<': '<', '<=': '≤', '==': '=', '!=': '≠' };
+  const isGroup = item => Array.isArray(item.items);
+
+  function filterFieldLabel(field) {
+    const target = currency.value;
+    switch (field) {
+      case 'currency': return t('home-filter-currency');
+      case 'rank': return t('common-rank');
+      case 'sessions': return t('common-sessions');
+      case 'hours': return t('home-filter-hours');
+      case 'pnl': return target ? t('common-pnl-unit', { unit: target }) : t('common-pnl-money');
+      case 'hourly': return target ? t('common-hourly', { unit: target }) : t('common-hourly-money');
+      case 'bb': return t('common-bb');
+      default: return t('common-bb-hourly');
+    }
+  }
+
+  function filterSelect(role, label, choices, value) {
+    const select = document.createElement('select');
+    select.dataset.filterRole = role;
+    select.setAttribute('aria-label', label);
+    for (const choice of choices) {
+      const option = document.createElement('option');
+      option.value = choice.value;
+      option.textContent = choice.text;
+      option.disabled = !!choice.disabled;
+      select.append(option);
+    }
+    select.value = value;
+    return select;
+  }
+
+  function filterButton(role, text, label, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.filterRole = role;
+    button.textContent = text;
+    if (label) button.setAttribute('aria-label', label);
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  // The parent list holding an item, searched from the root.
+  function parentOf(target, items = filterConditions) {
+    for (const item of items) {
+      if (item === target) return items;
+      if (isGroup(item)) {
+        const found = parentOf(target, item.items);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function contains(items, target) {
+    return items.some(item => item === target || (isGroup(item) && contains(item.items, target)));
+  }
+
+  // Selected items that still exist; all must share one parent list to be wrapped.
+  function selection() {
+    for (const item of [...selectedItems]) if (!contains(filterConditions, item)) selectedItems.delete(item);
+    const parents = new Set([...selectedItems].map(item => parentOf(item)));
+    return { items: [...selectedItems], parent: parents.size === 1 ? [...parents][0] : null };
+  }
+
+  function joinControl(item, first) {
+    if (first) {
+      const where = document.createElement('span');
+      where.className = 'advanced-filter-join';
+      where.textContent = t('home-filter-where');
+      return where;
+    }
+    const join = filterSelect('join', t('home-filter-join'), [
+      { value: 'and', text: t('home-filter-and') }, { value: 'or', text: t('home-filter-or') },
+    ], item.join);
+    join.className = 'advanced-filter-join';
+    join.addEventListener('change', () => { item.join = join.value; refreshRanking(); });
+    return join;
+  }
+
+  function selectBox(item) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'advanced-filter-select';
+    box.dataset.filterRole = 'select';
+    box.checked = selectedItems.has(item);
+    box.setAttribute('aria-label', t(isGroup(item) ? 'home-filter-select-group' : 'home-filter-select'));
+    box.addEventListener('change', () => {
+      if (box.checked) selectedItems.add(item); else selectedItems.delete(item);
+      renderWrapButton();
+    });
+    return box;
+  }
+
+  function conditionRow(condition, first, focus) {
+    const money = !!currency.value;
+    const item = document.createElement('li');
+    item.className = 'advanced-filter-row';
+    const field = filterSelect('field', t('home-filter-field'), FILTER_FIELDS
+      .map(value => ({ value, text: filterFieldLabel(value), disabled: !money && MONEY_FIELDS.has(value) })), condition.field);
+    field.addEventListener('change', () => {
+      const wasCurrency = condition.field === 'currency';
+      condition.field = field.value;
+      if (field.value === 'currency') { condition.op = '=='; condition.value = currencies[0] || ''; }
+      else if (wasCurrency) { condition.op = '>='; condition.value = ''; }
+      renderFilterRows({ node: condition, role: 'field' });
+      refreshRanking();
+    });
+    const isCurrency = condition.field === 'currency';
+    const op = filterSelect('op', t('home-filter-operator'), (isCurrency ? ['==', '!='] : FILTER_NUMBER_OPS)
+      .map(value => ({ value, text: OP_LABELS[value] })), condition.op);
+    op.addEventListener('change', () => { condition.op = op.value; refreshRanking(); });
+    let value;
+    if (isCurrency) {
+      value = filterSelect('value', t('home-filter-value'), currencies.map(code => ({ value: code, text: code })), condition.value);
+      value.addEventListener('change', () => { condition.value = value.value; refreshRanking(); });
+    } else {
+      value = document.createElement('input');
+      value.type = 'text';
+      value.inputMode = 'decimal';
+      value.maxLength = 64;
+      value.dataset.filterRole = 'value';
+      value.placeholder = t('home-filter-placeholder');
+      value.setAttribute('aria-label', t('home-filter-value'));
+      value.value = condition.value;
+      value.addEventListener('input', () => {
+        condition.value = value.value;
+        markFilterValue(value, condition);
+        refreshRanking();
+      });
+      markFilterValue(value, condition);
+    }
+    const remove = filterButton('remove', '×', t('home-filter-remove'), () => removeItem(condition));
+    remove.className = 'advanced-filter-remove';
+    item.append(selectBox(condition), joinControl(condition, first), field, op, value, remove);
+    if (focus?.node === condition) focus.element = [field, op, value, remove].find(control => control.dataset.filterRole === focus.role);
+    return item;
+  }
+
+  function groupRow(group, first, focus) {
+    const item = document.createElement('li');
+    item.className = 'advanced-filter-group';
+    item.setAttribute('aria-label', t('home-filter-group'));
+    const head = document.createElement('div');
+    head.className = 'advanced-filter-group-head';
+    const open = document.createElement('span');
+    open.className = 'advanced-filter-paren';
+    open.setAttribute('aria-hidden', 'true');
+    open.textContent = '(';
+    const add = filterButton('group-add', t('home-filter-group-add'), '', () => addFilter(group.items));
+    const unwrap = filterButton('unwrap', t('home-filter-unwrap'), '', () => unwrapGroup(group));
+    const remove = filterButton('remove', '×', t('home-filter-group-remove'), () => removeItem(group));
+    add.className = unwrap.className = 'advanced-filter-group-action';
+    remove.className = 'advanced-filter-remove';
+    head.append(selectBox(group), joinControl(group, first), open, add, unwrap, remove);
+    const list = document.createElement('ol');
+    list.className = 'advanced-filter-rows';
+    renderItems(group.items, list, focus);
+    const close = document.createElement('span');
+    close.className = 'advanced-filter-paren advanced-filter-close';
+    close.setAttribute('aria-hidden', 'true');
+    close.textContent = ')';
+    item.append(head, list, close);
+    if (focus?.node === group) focus.element = [add, unwrap, remove].find(control => control.dataset.filterRole === focus.role);
+    return item;
+  }
+
+  function renderItems(items, container, focus) {
+    const fragment = document.createDocumentFragment();
+    items.forEach((item, index) => fragment.append(isGroup(item) ? groupRow(item, !index, focus) : conditionRow(item, !index, focus)));
+    container.replaceChildren(fragment);
+  }
+
+  // Rebuild every row from state; `focus` names the control to keep focused.
+  function renderFilterRows(focus) {
+    renderItems(filterConditions, filterRows, focus);
+    renderWrapButton();
+    (focus?.element || (focus?.add ? document.getElementById('advanced-filter-add') : null))?.focus?.();
+  }
+
+  function renderWrapButton() {
+    const { items, parent } = selection();
+    wrapButton.textContent = items.length ? t('home-filter-wrap-selected', { count: items.length }) : t('home-filter-wrap-all');
+    wrapButton.disabled = items.length ? !parent : !filterConditions.length;
+    wrapButton.title = items.length && !parent ? t('home-filter-wrap-mixed') : '';
+  }
+
+  function markFilterValue(input, condition) {
+    input.setAttribute('aria-invalid', String(condition.value.trim() !== '' && filterNumber(condition.value) === null));
+  }
+
+  function addFilter(items = filterConditions) {
+    const condition = { join: 'and', field: currency.value ? 'pnl' : 'bb', op: '>=', value: '' };
+    items.push(condition);
+    renderFilterRows({ node: condition, role: 'value' });
+    refreshRanking();
+  }
+
+  // Remove a condition or a whole group; a group left empty disappears too.
+  function removeItem(target) {
+    const parent = parentOf(target);
+    const index = parent.indexOf(target);
+    parent.splice(index, 1);
+    selectedItems.delete(target);
+    let focus = parent[Math.min(index, parent.length - 1)];
+    if (!parent.length && parent !== filterConditions) {
+      const owner = findGroup(parent);
+      return removeItem(owner);
+    }
+    renderFilterRows(focus ? { node: focus, role: 'remove' } : { add: true });
+    refreshRanking();
+  }
+
+  function findGroup(items, list = filterConditions) {
+    for (const item of list) {
+      if (!isGroup(item)) continue;
+      if (item.items === items) return item;
+      const found = findGroup(items, item.items);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  // Wrap the selection (or everything) in parentheses at the first item's place.
+  function wrapSelection() {
+    const { items, parent } = selection();
+    const list = items.length ? parent : filterConditions;
+    if (!list || !list.length) return;
+    const chosen = items.length ? list.filter(item => selectedItems.has(item)) : list.slice();
+    const at = list.indexOf(chosen[0]);
+    const group = { join: chosen[0].join, items: chosen };
+    for (const item of chosen) list.splice(list.indexOf(item), 1);
+    list.splice(at, 0, group);
+    selectedItems.clear();
+    renderFilterRows({ node: group, role: 'unwrap' });
+    refreshRanking();
+  }
+
+  function unwrapGroup(group) {
+    const parent = parentOf(group);
+    const index = parent.indexOf(group);
+    if (group.items.length) group.items[0].join = group.join;
+    parent.splice(index, 1, ...group.items);
+    selectedItems.delete(group);
+    renderFilterRows(group.items.length ? { node: group.items[0], role: 'remove' } : { add: true });
+    refreshRanking();
+  }
+
+  function renderFilterStatus() {
+    const { applied, ignored, shown, total } = filterResult;
+    filterCount.hidden = !applied;
+    filterCount.textContent = applied ? t('home-filter-active', { count: applied }) : '';
+    const parts = [];
+    if (applied) parts.push(t('home-filter-status', { shown, total }));
+    if (ignored) parts.push(t('home-filter-ignored', { count: ignored }));
+    if (!filterConditions.length) parts.push(t('home-filter-empty'));
+    filterStatus.textContent = parts.join(' ');
+  }
+
+  document.getElementById('advanced-filter-add').addEventListener('click', () => addFilter());
+  wrapButton.addEventListener('click', wrapSelection);
+  document.getElementById('advanced-filter-clear').addEventListener('click', () => {
+    filterConditions.length = 0;
+    selectedItems.clear();
+    renderFilterRows();
+    refreshRanking();
+  });
+
+  function textCell(row, text, className = '') {
+    const cell = document.createElement('td');
+    cell.textContent = text;
+    cell.className = className;
+    row.append(cell);
+    return cell;
+  }
+
+  function filtered(rows) {
+    return player.value ? rows.filter(row => row.player_id === player.value) : rows;
+  }
+
+  function renderRows(rows) {
+    const before = rowPositions();
+    const existing = new Map(Array.from(body.children, row => [row.dataset.player, row]));
+    const bbOnly = !currency.value;
+    const fragment = document.createDocumentFragment();
+    const base = filtered(rows);
+    const result = advancedFilter(base, filterConditions, { money: !!currency.value, stats });
+    filterResult = { applied: result.applied, ignored: result.ignored, shown: result.rows.length, total: base.length };
+    for (const record of result.rows) {
+      const row = existing.get(record.player_id) || document.createElement('tr');
+      row.dataset.player = record.player_id;
+      row.dataset.rank = String(record.rank);
+      row.setAttribute('data-row', '');
+      row.replaceChildren();
+      textCell(row, i18n.number(record.rank), 'rank');
+      const nameCell = textCell(row, record.player_name, 'player');
+      if (profile) {
+        const button = document.createElement('button');
+        button.className = 'player-profile-trigger';
+        button.textContent = record.player_name;
+        profile.bind(button, record.player_id);
+        nameCell.replaceChildren(button);
+      }
+      if (!bbOnly) textCell(row, record.currency, 'currency-cell');
+      textCell(row, i18n.number(record.sessions));
+      textCell(row, duration(record.played_minutes));
+      const bbTone = record.pnl_bb < 0 ? 'loss' : 'gain';
+      if (bbOnly) {
+        textCell(row, ratio(record.pnl_bb), bbTone);
+        textCell(row, ratio(record.pnl_bb * 60 / record.played_minutes), bbTone);
+      } else {
+        const tone = record.amount < 0n ? 'loss' : 'gain';
+        textCell(row, i18n.number(sign(scope.value === 'converted' ? amountText(record) : record.pnl)), tone);
+        textCell(row, ratio(record.pnl_bb), bbTone);
+        textCell(row, i18n.number(sign(hourlyText(record))), tone);
+        textCell(row, ratio(record.pnl_bb * 60 / record.played_minutes), bbTone);
+      }
+      fragment.append(row);
+    }
+    body.replaceChildren(fragment);
+    return before;
+  }
+
+  function renderPodium(rows) {
+    const bbOnly = !currency.value;
+    const unit = currency.value || 'BB';
+    // 取 rank <= 3 处理并列（rank 1, 1, 2, 3 → 冠军并列共用一张卡，共 3 张卡）
+    const podium = rows.filter(row => row.rank <= 3);
+    const places = [];
+    for (const row of podium) {
+      const last = places[places.length - 1];
+      if (last && last[0].rank === row.rank) last.push(row); else places.push([row]);
+    }
+    const fragment = document.createDocumentFragment();
+
+    function profitOf(row) {
+      if (bbOnly) {
+        return {
+          value: ratio(row.pnl_bb),
+          hourly: ratio(row.pnl_bb * 60 / row.played_minutes),
+          tone: row.pnl_bb < 0 ? 'loss' : 'gain',
+        };
+      }
+      const displayPnl = scope.value === 'converted' ? amountText(row) : row.pnl;
+      return {
+        value: i18n.number(sign(displayPnl)),
+        hourly: i18n.number(sign(hourlyText(row))),
+        tone: row.amount < 0n ? 'loss' : 'gain',
+      };
+    }
+
+    // mvp-identity 内的名字（有 profile 时是按钮）
+    function nameOf(row) {
+      const name = document.createElement('strong');
+      name.className = 'mvp-name';
+      if (profile) {
+        const btn = document.createElement('button');
+        btn.className = 'player-profile-trigger';
+        btn.textContent = row.player_name;
+        profile.bind(btn, row.player_id);
+        name.append(btn);
+      } else {
+        name.textContent = row.player_name;
+      }
+      return name;
+    }
+
+    // mvp-details（场次 + 时长 + BB/hr）
+    function detailsOf(row) {
+      const details = document.createElement('div');
+      details.className = 'mvp-details';
+      for (const text of [
+        t('home-podium-details', { count: row.sessions, duration: duration(row.played_minutes) }),
+        t('home-podium-hourly', { value: profitOf(row).hourly }),
+      ]) {
+        const line = document.createElement('span');
+        line.textContent = text;
+        details.append(line);
+      }
+      return details;
+    }
+
+    for (const place of places) {
+      const [row] = place;
+      const tied = place.length > 1;
+      const key = tied
+        ? row.rank === 1 ? 'home-podium-tied-first'
+          : row.rank === 2 ? 'home-podium-tied-second'
+          : 'home-podium-tied-third'
+        : row.rank === 1 ? 'home-podium-first'
+          : row.rank === 2 ? 'home-podium-second'
+          : 'home-podium-third';
+      const article = document.createElement('article');
+      article.className = `mvp-card${tied ? ' mvp-tied' : ''} podium-${row.rank}`;
+      if (!tied) article.dataset.mvpPlayer = row.player_id;
+      article.dataset.mvpRank = String(row.rank);
+
+      // mvp-currency 行（♛ + 冠军/亚军文案）
+      const cur = document.createElement('div');
+      cur.className = 'mvp-currency';
+      cur.innerHTML = `<span aria-hidden="true">♛</span> ${t(key)}`;
+      article.append(cur);
+
+      // mvp-profit（主指标；并列玩家数值相同，只显示一次）
+      const shared = profitOf(row);
+      const profit = document.createElement('div');
+      profit.className = `mvp-profit ${shared.tone}`;
+      profit.innerHTML = `${shared.value} <span>${unit}</span>`;
+
+      if (tied) {
+        // 并列：一张卡，每位玩家一行（名字 + 各自场次/时长/时薪），各自点开 profile。
+        article.append(profit);
+        const list = document.createElement('ul');
+        list.className = 'mvp-tied-list';
+        for (const player of place) {
+          const item = document.createElement('li');
+          item.className = 'mvp-tied-player';
+          item.dataset.mvpPlayer = player.player_id;
+          item.dataset.mvpRank = String(player.rank);
+          item.append(nameOf(player), detailsOf(player));
+          list.append(item);
+        }
+        article.append(list);
+        fragment.append(article);
+        continue;
+      }
+
+      const identity = document.createElement('div');
+      identity.className = 'mvp-identity';
+      const name = nameOf(row);
+      identity.append(name);
+      article.append(identity);
+
+      // 点整张卡 = 触发内部 profile trigger。
+      // 按钮自身已有 click handler 会打开 profile；点卡面其他区域时
+      // 代理触发按钮 click。需跳过按钮自身冒泡上来的事件，避免重复 toggle。
+      if (profile) {
+        const triggerButton = (name.children || [])[0] || name.querySelector?.('[data-profile-player]');
+        article.addEventListener?.('click', (e) => {
+          if (!triggerButton) return;
+          if (e.target && (e.target === triggerButton || triggerButton.contains?.(e.target))) return;
+          triggerButton.click?.();                       // 真实 DOM
+          triggerButton.trigger?.('click');               // 测试 mock
+        });
+      }
+
+      article.append(profit, detailsOf(row));
+      fragment.append(article);
+    }
+
+    // 空态
+    if (!podium.length) {
+      const empty = document.createElement('div');
+      empty.className = 'mvp-empty';
+      empty.textContent = t('home-mvp-empty');
+      fragment.append(empty);
+    }
+
+    const grid = document.getElementById('mvp-display');
+    grid.replaceChildren(fragment);
+
+    // label 行的单位文字也跟着走
+    const label = document.getElementById('mvp-label');
+    if (label) label.textContent = `TOP THREE · PNL IN ${unit}`;
+  }
+
+  function refreshRanking() {
+    const target = currency.value;
+    const selectedOnly = target && scope.value === 'selected';
+    const rates = ratesByTarget.get(target) || {};
+    const result = selectRanking(stats, target, scope.value, rates, sort.value);
+    currentRows = result.rows;
+    for (const input of rateFields.querySelectorAll('input')) {
+      let message = '';
+      try { parseRate(input.value); } catch (error) { message = t(error.message, { digits: RATE_DIGITS }); }
+      input.setCustomValidity(message);
+      input.setAttribute('aria-invalid', String(!!message));
+    }
+    const before = renderRows(result.rows);
+    const empty = document.getElementById('stats-empty');
+    empty.hidden = !!body.children.length;
+    empty.textContent = t(result.missing.length ? 'home-rates-pending' : 'common-empty');
+    status.textContent = !target || selectedOnly ? '' : result.missing.length
+      ? t('home-rate-status-missing', { sources: i18n.list(result.missing), target })
+      : t('home-rate-status-ready', { target, sort: sort.options[sort.selectedIndex].text });
+    status.classList.toggle('pending', result.missing.length > 0);
+    document.getElementById('ranking-description').textContent = selectedOnly
+      ? t('home-description-selected', { unit: target })
+      : target
+      ? t('home-description-converted', { unit: target })
+      : t('home-description-bb');
+    document.getElementById('pnl-heading').textContent = t('common-pnl-unit', { unit: target || 'BB' });
+    document.getElementById('hourly-heading').textContent = t('common-hourly', { unit: target || 'BB' });
+    for (const id of ['currency-heading', 'bb-heading', 'bb-hourly-heading']) {
+      document.getElementById(id).hidden = !target;
+    }
+    document.getElementById('stats-table').classList.toggle('bb-only', !target);
+    document.getElementById('ranking-note').textContent = selectedOnly
+      ? t('home-note-selected', { unit: target })
+      : target
+      ? t('home-note-converted')
+      : t('home-note-bb');
+    renderFilterStatus();
+    animateRows(before);
+    profile?.refresh();
+    renderPodium(filtered(currentRows));
+  }
+
+  function renderRateFields() {
+    const target = currency.value;
+    const convert = target && scope.value === 'converted';
+    for (const option of sort.options) {
+      option.disabled = !target && (option.value === 'pnl' || option.value === 'hourly');
+    }
+    if (!target && sort.selectedOptions[0].disabled) sort.value = sort.value === 'hourly' ? 'bb_hourly' : 'bb';
+    scope.disabled = !target;
+    rateFields.replaceChildren();
+    ratePanel.hidden = !convert;
+    if (convert) {
+      if (!ratesByTarget.has(target)) ratesByTarget.set(target, Object.create(null));
+      const values = ratesByTarget.get(target);
+      for (const source of currencies.filter(source => source !== target)) {
+        const label = document.createElement('label');
+        label.className = 'exchange-field';
+        label.append(document.createTextNode(t('common-rate-prefix', { source }) + ' '));
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.maxLength = 64;
+        input.placeholder = t('common-rate-placeholder');
+        input.setAttribute('aria-label', t('common-rate-label', { source, target }));
+        input.setAttribute('aria-describedby', 'exchange-help exchange-status');
+        input.value = values[source] || '';
+        input.addEventListener('input', () => { values[source] = input.value; refreshRanking(); });
+        label.append(input, document.createTextNode(` ${target}`));
+        rateFields.append(label);
+      }
+      if (!rateFields.children.length) rateFields.textContent = t('common-rate-only', { target });
+    }
+    // Field labels follow the display currency and language; money fields need a currency.
+    renderFilterRows();
+    refreshRanking();
+  }
+
+  currency.addEventListener('change', () => {
+    sort.value = currency.value ? 'pnl' : 'bb';
+    renderRateFields();
+  });
+  scope.addEventListener('change', renderRateFields);
+  player.addEventListener('change', refreshRanking);
+  sort.addEventListener('change', refreshRanking);
+  const time = document.getElementById('generated-at');
+  const refreshTime = () => { time.textContent = i18n.dateTime(time.dataset.timestamp); };
+  refreshTime();
+  i18n.subscribe(() => { renderRateFields(); refreshTime(); });
+  renderRateFields();
+
+  // Ranking poster download
+  posterBtn?.addEventListener('click', async () => {
+    if (!currentRows.length) return;
+    const poster = root.PokerRankingPoster;
+    if (!poster) return;
+    const target = currency.value;
+    const context = {
+      target,
+      scope: scope.value,
+      rates: ratesByTarget.get(target) || {},
+    };
+    const converted = target && scope.value === 'converted';
+    const posterRows = currentRows.map(row => {
+      const out = {
+        rank: row.rank,
+        player_id: row.player_id,
+        player_name: row.player_name,
+        sessions: row.sessions,
+        played_minutes: row.played_minutes,
+        pnl_bb: row.pnl_bb,
+      };
+      if (!target) return out; // BB mode — no amount/hourly
+      // Use display values matching what's rendered in the table.
+      // amountText / hourlyText already carry the sign via fixedFraction.
+      out.amount = row.amount;
+      out.amountText = amountText(row);
+      out.hourlyText = hourlyText(row);
+      return out;
+    });
+    const data = poster.model({ rows: posterRows, context, i18n });
+    posterBtn.disabled = true;
+    try {
+      const { blob, filename } = await poster.download(data, i18n);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } finally {
+      posterBtn.disabled = false;
+    }
+  });
+})(globalThis);

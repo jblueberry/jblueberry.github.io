@@ -119,9 +119,9 @@
   // Advanced filter: conditions joined by AND/OR, where AND binds tighter than OR
   // (A and B or C = (A and B) or C). Numbers compare exactly against what the table
   // shows (two decimals for money and BB); the currency field means "has played it".
+  // PnL and hourly follow the display unit: money with a currency, BB without one.
   const FILTER_NUMBER_OPS = ['>', '>=', '<', '<=', '==', '!='];
-  const FILTER_FIELDS = ['currency', 'rank', 'sessions', 'hours', 'pnl', 'hourly', 'bb', 'bb_hourly'];
-  const MONEY_FIELDS = new Set(['pnl', 'hourly']);
+  const FILTER_FIELDS = ['currency', 'sessions', 'hours', 'pnl', 'hourly'];
 
   function filterNumber(value) {
     const text = String(value ?? '').trim().replace(/[\u2212\uFE63\uFF0D]/g, '-');
@@ -134,33 +134,29 @@
 
   const bbText = value => (Math.abs(value) < 0.005 ? 0 : value).toFixed(2);
 
-  function filterValue(row, field) {
+  function filterValue(row, field, money) {
     switch (field) {
-      case 'rank': return { num: BigInt(row.rank), den: 1n };
       case 'sessions': return { num: BigInt(row.sessions), den: 1n };
       case 'hours': return { num: BigInt(row.played_minutes), den: 60n };
-      case 'pnl': return filterNumber(amountText(row));
-      case 'hourly': return filterNumber(hourlyText(row));
-      case 'bb': return filterNumber(bbText(row.pnl_bb));
-      case 'bb_hourly': return filterNumber(bbText(row.pnl_bb * 60 / row.played_minutes));
+      case 'pnl': return filterNumber(money ? amountText(row) : bbText(row.pnl_bb));
+      case 'hourly': return filterNumber(money ? hourlyText(row) : bbText(row.pnl_bb * 60 / row.played_minutes));
       default: return null;
     }
   }
 
-  /** Whether a condition can run in the current mode (`money`: a display currency is chosen). */
-  function filterUsable(condition, money) {
+  /** Whether a condition is complete enough to run. */
+  function filterUsable(condition) {
     if (!FILTER_FIELDS.includes(condition.field)) return false;
-    if (MONEY_FIELDS.has(condition.field) && !money) return false;
     if (condition.field === 'currency') return ['==', '!='].includes(condition.op) && !!condition.value;
     return FILTER_NUMBER_OPS.includes(condition.op) && filterNumber(condition.value) !== null;
   }
 
-  function filterMatches(row, condition, currenciesByPlayer) {
+  function filterMatches(row, condition, currenciesByPlayer, money) {
     if (condition.field === 'currency') {
       const played = !!currenciesByPlayer.get(row.player_id)?.has(condition.value);
       return condition.op === '==' ? played : !played;
     }
-    const left = filterValue(row, condition.field), right = filterNumber(condition.value);
+    const left = filterValue(row, condition.field, money), right = filterNumber(condition.value);
     const difference = left.num * right.den - right.num * left.den;
     switch (condition.op) {
       case '>': return difference > 0n;
@@ -175,7 +171,7 @@
   /**
    * Keep rows matching the conditions. An item is either a condition or a group
    * `{ join, items }` (parentheses), evaluated first and possibly nested. Unusable
-   * conditions (incomplete or not available in this mode) are skipped and counted,
+   * (incomplete) conditions are skipped and counted,
    * and so are groups left empty by them. Ranks are left untouched.
    */
   function advancedFilter(rows, conditions, { money = false, stats = [] } = {}) {
@@ -187,7 +183,7 @@
         if (Array.isArray(item.items)) {
           const inner = prune(item.items);
           if (inner.length) kept.push({ join: item.join, items: inner });
-        } else if (filterUsable(item, money)) {
+        } else if (filterUsable(item)) {
           applied += 1;
           kept.push(item);
         } else {
@@ -208,15 +204,117 @@
       let any = false, all = true;
       items.forEach((item, index) => {
         if (index && item.join === 'or') { any = any || all; all = true; }
-        if (all) all = Array.isArray(item.items) ? matches(row, item.items) : filterMatches(row, item, currenciesByPlayer);
+        if (all) all = Array.isArray(item.items) ? matches(row, item.items) : filterMatches(row, item, currenciesByPlayer, money);
       });
       return any || all;
     }
     return { rows: rows.filter(row => matches(row, tree)), applied, ignored };
   }
 
+  // A view (basic controls, rates and advanced filter) round-trips through the URL
+  // hash as `view=` + base64url(UTF-8 JSON). Defaults are omitted; decoding keeps
+  // only known values, so a stale or hand-edited link degrades to the defaults.
+  const VIEW_VERSION = 1;
+  const VIEW_SORTS = ['bb', 'bb_hourly', 'pnl', 'hourly'];
+  const VIEW_SCOPES = ['converted', 'selected'];
+  const VIEW_LIMITS = { text: 16384, depth: 8, items: 200, value: 64 };
+  const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const defaultSort = target => (target ? 'pnl' : 'bb');
+
+  function base64url(text) {
+    const bytes = encodeURIComponent(text).replace(/%([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 3) {
+      const n = (bytes.charCodeAt(i) << 16) | ((bytes.charCodeAt(i + 1) || 0) << 8) | (bytes.charCodeAt(i + 2) || 0);
+      const chars = [18, 12, 6, 0].map(shift => BASE64[(n >> shift) & 63]);
+      out += chars.slice(0, Math.min(4, bytes.length - i + 1)).join('');
+    }
+    return out;
+  }
+
+  function fromBase64url(text) {
+    if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return null;
+    let bytes = '';
+    for (let i = 0; i < text.length; i += 4) {
+      const chunk = text.slice(i, i + 4);
+      let n = 0;
+      for (let j = 0; j < 4; j += 1) n = (n << 6) | (j < chunk.length ? BASE64.indexOf(chunk[j]) : 0);
+      bytes += String.fromCharCode((n >> 16) & 255, (n >> 8) & 255, n & 255).slice(0, chunk.length - 1);
+    }
+    try {
+      return decodeURIComponent(bytes.replace(/[\s\S]/g, c => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`));
+    } catch {
+      return null;
+    }
+  }
+
+  function encodeFilter(items) {
+    return items.map(item => {
+      const join = item.join === 'or' ? { j: 'or' } : {};
+      return Array.isArray(item.items) ? { ...join, g: encodeFilter(item.items) }
+        : { ...join, f: item.field, o: item.op, v: item.value };
+    });
+  }
+
+  /** Serialize a view; an all-default view becomes the empty string. */
+  function encodeView({ currency = '', scope = 'converted', sort = defaultSort(currency), player = '', rates = {}, filter = [] }) {
+    const data = {};
+    if (currency) data.c = currency;
+    if (currency && scope !== 'converted') data.s = scope;
+    if (sort !== defaultSort(currency)) data.o = sort;
+    if (player) data.p = player;
+    const usedRates = Object.entries(currency && scope === 'converted' ? rates : {}).filter(([, value]) => value !== '');
+    if (usedRates.length) data.r = Object.fromEntries(usedRates.sort(([a], [b]) => (a < b ? -1 : 1)));
+    if (filter.length) data.f = encodeFilter(filter);
+    return Object.keys(data).length ? base64url(JSON.stringify({ v: VIEW_VERSION, ...data })) : '';
+  }
+
+  /**
+   * Restore a view from `encodeView` output. `currencies` and `players` list what the
+   * page holds; returns null when the text is not a view at all.
+   */
+  function decodeView(text, { currencies = [], players = [] } = {}) {
+    if (typeof text !== 'string' || text.length > VIEW_LIMITS.text) return null;
+    let data;
+    try { data = JSON.parse(fromBase64url(text) ?? ''); } catch { return null; }
+    if (!data || typeof data !== 'object' || Array.isArray(data) || data.v !== VIEW_VERSION) return null;
+    const short = value => typeof value === 'string' && value.length <= VIEW_LIMITS.value;
+    const currency = currencies.includes(data.c) ? data.c : '';
+    const scope = currency && VIEW_SCOPES.includes(data.s) ? data.s : 'converted';
+    const sort = VIEW_SORTS.includes(data.o) ? data.o : defaultSort(currency);
+    const player = players.includes(data.p) ? data.p : '';
+    const rates = Object.create(null);
+    if (currency && scope === 'converted' && data.r && typeof data.r === 'object' && !Array.isArray(data.r)) {
+      for (const source of currencies) {
+        if (source !== currency && Object.hasOwn(data.r, source) && short(data.r[source])) rates[source] = data.r[source];
+      }
+    }
+    let count = 0;
+    function items(list, depth) {
+      if (!Array.isArray(list) || depth > VIEW_LIMITS.depth) return [];
+      const out = [];
+      for (const item of list) {
+        if (count >= VIEW_LIMITS.items) break;
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const join = item.j === 'or' ? 'or' : 'and';
+        if (Array.isArray(item.g)) {
+          const inner = items(item.g, depth + 1);
+          if (inner.length) { count += 1; out.push({ join, items: inner }); }
+        } else if (FILTER_FIELDS.includes(item.f) && short(item.v)) {
+          const ops = item.f === 'currency' ? ['==', '!='] : FILTER_NUMBER_OPS;
+          if (!ops.includes(item.o)) continue;
+          const value = item.f === 'currency' && !currencies.includes(item.v) ? '' : item.v;
+          count += 1;
+          out.push({ join, field: item.f, op: item.o, value });
+        }
+      }
+      return out;
+    }
+    return { currency, scope, sort, player, rates, filter: items(data.f, 1) };
+  }
+
   const api = { parseRate, convertedRanking, rawRanking, bbRanking, selectRanking, amountText, hourlyText, fixedFraction,
-    advancedFilter, FILTER_FIELDS, FILTER_NUMBER_OPS };
+    advancedFilter, FILTER_FIELDS, FILTER_NUMBER_OPS, encodeView, decodeView };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (!root.document) return;
   root.PokerRanking = api;
@@ -322,13 +420,10 @@
     const target = currency.value;
     switch (field) {
       case 'currency': return t('home-filter-currency');
-      case 'rank': return t('common-rank');
       case 'sessions': return t('common-sessions');
       case 'hours': return t('home-filter-hours');
-      case 'pnl': return target ? t('common-pnl-unit', { unit: target }) : t('common-pnl-money');
-      case 'hourly': return target ? t('common-hourly', { unit: target }) : t('common-hourly-money');
-      case 'bb': return t('common-bb');
-      default: return t('common-bb-hourly');
+      case 'pnl': return t('common-pnl-unit', { unit: target || 'BB' });
+      default: return t('common-hourly', { unit: target || 'BB' });
     }
   }
 
@@ -410,11 +505,10 @@
   }
 
   function conditionRow(condition, first, focus) {
-    const money = !!currency.value;
     const item = document.createElement('li');
     item.className = 'advanced-filter-row';
     const field = filterSelect('field', t('home-filter-field'), FILTER_FIELDS
-      .map(value => ({ value, text: filterFieldLabel(value), disabled: !money && MONEY_FIELDS.has(value) })), condition.field);
+      .map(value => ({ value, text: filterFieldLabel(value) })), condition.field);
     field.addEventListener('change', () => {
       const wasCurrency = condition.field === 'currency';
       condition.field = field.value;
@@ -507,7 +601,7 @@
   }
 
   function addFilter(items = filterConditions) {
-    const condition = { join: 'and', field: currency.value ? 'pnl' : 'bb', op: '>=', value: '' };
+    const condition = { join: 'and', field: 'pnl', op: '>=', value: '' };
     items.push(condition);
     renderFilterRows({ node: condition, role: 'value' });
     refreshRanking();
@@ -818,6 +912,7 @@
       ? t('home-note-converted')
       : t('home-note-bb');
     renderFilterStatus();
+    writeViewHash(encodeView(currentView()));
     animateRows(before);
     profile?.refresh();
     renderPodium(filtered(currentRows));
@@ -854,15 +949,63 @@
       }
       if (!rateFields.children.length) rateFields.textContent = t('common-rate-only', { target });
     }
-    // Field labels follow the display currency and language; money fields need a currency.
+    // Field labels follow the display unit (currency or BB) and language.
     renderFilterRows();
     refreshRanking();
+  }
+
+  // The view lives in the hash: `#view=…` here, or `#/index.html#view=…` inside the
+  // single-file shell, which owns the top-level hash and exposes it to this frame.
+  const VIEW_PREFIX = 'view=';
+  const players = [...new Set(stats.map(stat => stat.player_id))];
+  const shell = (() => {
+    try { return root.parent && root.parent !== root ? root.parent.PokerStandaloneView || null : null; } catch { return null; }
+  })();
+
+  function currentView() {
+    return { currency: currency.value, scope: scope.value, sort: sort.value, player: player.value,
+      rates: ratesByTarget.get(currency.value) || {}, filter: filterConditions };
+  }
+
+  function readViewHash() {
+    const hash = shell ? shell.read() : String(root.location?.hash || '').replace(/^#/, '');
+    return hash.startsWith(VIEW_PREFIX) ? hash.slice(VIEW_PREFIX.length) : '';
+  }
+
+  function writeViewHash(text) {
+    const anchor = text ? VIEW_PREFIX + text : '';
+    if (shell) { shell.write(anchor); return; }
+    const { location, history } = root;
+    if (!location || !history?.replaceState) return;
+    const current = String(location.hash || '').replace(/^#/, '');
+    // Leave unrelated anchors alone when the view is the default one.
+    if (current === anchor || (!anchor && !current.startsWith(VIEW_PREFIX))) return;
+    try { history.replaceState(history.state, '', anchor ? `#${anchor}` : `${location.pathname}${location.search}`); } catch { /* unsupported URL */ }
+  }
+
+  // A missing or unusable view means the defaults, so a link always shows the same table.
+  function applyView() {
+    const view = decodeView(readViewHash(), { currencies, players })
+      || { currency: '', scope: 'converted', sort: 'bb', player: '', rates: Object.create(null), filter: [] };
+    currency.value = view.currency;
+    scope.value = view.scope;
+    sort.value = view.sort;
+    player.value = view.player;
+    if (view.currency && view.scope === 'converted') ratesByTarget.set(view.currency, view.rates);
+    filterConditions.splice(0, filterConditions.length, ...view.filter);
+    selectedItems.clear();
+    // Show a shared filter instead of hiding it in a collapsed panel.
+    const panel = document.getElementById('advanced-filter');
+    if (panel && view.filter.length) panel.open = true;
+    renderRateFields();
   }
 
   currency.addEventListener('change', () => {
     sort.value = currency.value ? 'pnl' : 'bb';
     renderRateFields();
   });
+  root.addEventListener?.('hashchange', applyView);
+  root.addEventListener?.('poker:viewchange', applyView);
   scope.addEventListener('change', renderRateFields);
   player.addEventListener('change', refreshRanking);
   sort.addEventListener('change', refreshRanking);
@@ -870,7 +1013,7 @@
   const refreshTime = () => { time.textContent = i18n.dateTime(time.dataset.timestamp); };
   refreshTime();
   i18n.subscribe(() => { renderRateFields(); refreshTime(); });
-  renderRateFields();
+  applyView();
 
   // Ranking poster download
   posterBtn?.addEventListener('click', async () => {

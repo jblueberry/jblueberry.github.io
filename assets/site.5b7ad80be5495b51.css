@@ -99,6 +99,9 @@
     .currency-cell { color: #d6c89e; font: 14px ui-monospace, monospace; }
     .gain { color: var(--green); font-weight: 500; }
     .loss { color: var(--red); font-weight: 500; }
+    .bb-interval { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .bb-interval.interval-unclear { color: #c9bfa8; }
+    .bb-interval.interval-few { color: #8a8274; font-size: 13px; }
     .footnote { padding: 17px 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.9; }
     .exchange-panel { margin-bottom: 18px; padding: 24px; border: 1px solid #5d5438; border-left: 3px solid var(--gold); border-radius: 12px; background: #1a1611; }
     .exchange-panel h3 { margin: 0 0 8px; color: var(--gold); font-size: 18px; font-weight: 500; }
@@ -765,6 +768,8 @@
 .record-status-warn { color: #d4a24a; }
 .record-settlement-list { margin: 10px 0 0; padding-left: 1.6em; display: flex; flex-direction: column; gap: 6px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .record-settlement-list:empty { display: none; }
+[data-theme="light"] .bb-interval.interval-unclear { color: #5e6b4f; }
+[data-theme="light"] .bb-interval.interval-few { color: #7a7566; }
 
 /* Mobile layout is independent of the preferred desktop zoom. */
 @media (max-width: 760px), (max-width: 1050px) and (hover: none) and (pointer: coarse) {

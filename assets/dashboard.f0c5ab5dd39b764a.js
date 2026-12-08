@@ -327,6 +327,10 @@
   const i18n = root.PokerI18n;
   const t = i18n.t;
   const stats = JSON.parse(source.textContent);
+  // BB/hour 95% intervals, calculated at build time from the sessions.
+  const intervalSource = document.getElementById('bb-interval-data');
+  const intervalData = intervalSource?.textContent.trim() ? JSON.parse(intervalSource.textContent) : { min_sessions: 5, intervals: [] };
+  const intervals = new Map(intervalData.intervals.map(item => [`${item.currency || ''}\u0000${item.player_id}`, item]));
   const currency = document.getElementById('currency-filter');
   const scope = document.getElementById('ranking-scope');
   const player = document.getElementById('player-filter');
@@ -685,6 +689,19 @@
     return cell;
   }
 
+  // The interval covers the same sessions as the row's BB: one currency only when
+  // the scope is limited to it, otherwise every currency.
+  function intervalCell(row, playerId) {
+    const only = currency.value && scope.value === 'selected' ? currency.value : '';
+    const interval = intervals.get(`${only}\u0000${playerId}`);
+    if (!interval) return textCell(row, t('common-bb-interval-few'), 'bb-interval interval-few');
+    const verdict = interval.low > 0 ? 'winner' : interval.high < 0 ? 'loser' : 'unclear';
+    const tone = { winner: 'gain', loser: 'loss', unclear: 'interval-unclear' }[verdict];
+    const cell = textCell(row, `${ratio(interval.low)} ~ ${ratio(interval.high)}`, `bb-interval ${tone}`);
+    cell.title = t(`common-bb-interval-${verdict}`);
+    return cell;
+  }
+
   function filtered(rows) {
     return player.value ? rows.filter(row => row.player_id === player.value) : rows;
   }
@@ -726,6 +743,7 @@
         textCell(row, i18n.number(sign(hourlyText(record))), tone);
         textCell(row, ratio(record.pnl_bb * 60 / record.played_minutes), bbTone);
       }
+      intervalCell(row, record.player_id);
       fragment.append(row);
     }
     body.replaceChildren(fragment);
@@ -911,6 +929,9 @@
       : target
       ? t('home-note-converted')
       : t('home-note-bb');
+    const intervalNote = t('common-bb-interval-note', { min: intervalData.min_sessions });
+    document.getElementById('bb-interval-heading').title = intervalNote;
+    document.getElementById('ranking-note').textContent += ` ${intervalNote}`;
     renderFilterStatus();
     writeViewHash(encodeView(currentView()));
     animateRows(before);
@@ -1010,7 +1031,8 @@
   player.addEventListener('change', refreshRanking);
   sort.addEventListener('change', refreshRanking);
   const time = document.getElementById('generated-at');
-  const refreshTime = () => { time.textContent = i18n.dateTime(time.dataset.timestamp); };
+  // The redacted page has no build time to show.
+  const refreshTime = () => { if (time) time.textContent = i18n.dateTime(time.dataset.timestamp); };
   refreshTime();
   i18n.subscribe(() => { renderRateFields(); refreshTime(); });
   applyView();

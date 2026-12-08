@@ -770,6 +770,8 @@
 .record-settlement-list:empty { display: none; }
 [data-theme="light"] .bb-interval.interval-unclear { color: #5e6b4f; }
 [data-theme="light"] .bb-interval.interval-few { color: #7a7566; }
+:root:lang(ja) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif; }
+:root:lang(ko) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
 
 /* Mobile layout is independent of the preferred desktop zoom. */
 @media (max-width: 760px), (max-width: 1050px) and (hover: none) and (pointer: coarse) {

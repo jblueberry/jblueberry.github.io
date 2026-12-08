@@ -78,7 +78,11 @@
   function render(data, i18n, doc) {
     const t = i18n.t;
     const document = doc || (typeof globalThis !== 'undefined' && globalThis.document);
-    const font = (size, weight = 400) => `${weight} ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif`;
+    // Japanese and Korean need their own CJK faces; Chinese fonts would draw kanji in Chinese forms.
+    const lang = String(document?.documentElement?.lang || '');
+    const cjk = /^ja\b/i.test(lang) ? '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo'
+      : /^ko\b/i.test(lang) ? '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR"' : '"PingFang SC"';
+    const font = (size, weight = 400) => `${weight} ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", ${cjk}, sans-serif`;
 
     // Column definitions
     const bbMode = data.bbMode;

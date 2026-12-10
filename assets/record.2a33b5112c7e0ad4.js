@@ -103,7 +103,125 @@
     return { invested, pnl: left - invested };
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { settle, playerKey, buyinPnl };
+
+  // --- checking a sheet ---
+  // Pure, so every error state can be tested without a page. A message is
+  // { id, args }: the page translates it when it draws, so switching language
+  // redraws the same errors in the new language.
+  const msg = (id, args) => (args ? { id, args } : { id });
+  const positive = (s) => /^\d+$/.test(s) && Number(s) > 0;
+  const atLeastZero = (s) => /^\d+$/.test(s);
+
+  function checkSheet(sheet) {
+    const text = (value) => (typeof value === 'string' ? value.trim() : '');
+    const timed = sheet.timed === true;
+    const freePlayers = sheet.freePlayers === true;
+    const roster = sheet.roster || [];
+    const meta = {};
+
+    const date = text(sheet.date);
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    let day = null;
+    if (parts) {
+      const [y, mo, d] = parts.slice(1).map(Number);
+      const candidate = new Date(y, mo - 1, d);
+      if (candidate.getFullYear() === y && candidate.getMonth() === mo - 1 && candidate.getDate() === d) day = candidate;
+    }
+    if (!day) meta.date = msg('record-error-date');
+    const currency = text(sheet.currency);
+    if (!/^[A-Z]{3}$/.test(currency)) meta.currency = msg('record-error-currency');
+    const sb = text(sheet.sb);
+    const bb = text(sheet.bb);
+    if (!positive(sb)) meta.small_blind = msg('record-error-blind-positive');
+    else if (!positive(bb)) meta.big_blind = msg('record-error-blind-positive');
+    else if (Number(sb) > Number(bb)) meta.big_blind = msg('record-error-blind-order');
+    // PnL comes from buy-ins, so their size is required; it never reaches the JSON.
+    const buyinBb = text(sheet.buyinBb);
+    if (!positive(buyinBb)) meta.buyin_bb = msg('record-error-buyin-bb');
+
+    const seen = new Set();
+    const limit = BigInt(Number.MAX_SAFE_INTEGER);
+    const rows = (sheet.rows || []).map((row) => {
+      const player = text(row.player);
+      const minutes = text(row.minutes);
+      const buyins = text(row.buyins);
+      const cashout = text(row.cashout);
+      const errors = [];
+      if (!player) errors.push(msg(freePlayers ? 'record-error-player-name-missing' : 'record-error-player-missing'));
+      else if (!freePlayers && !roster.includes(player)) errors.push(msg('record-error-player-unknown', { id: player }));
+      const key = playerKey(player);
+      const duplicate = Boolean(key) && seen.has(key);
+      if (key) seen.add(key);
+      // A typed repeat is flagged beside the name as it is typed, not in the row's message.
+      if (duplicate && !freePlayers) errors.push(msg('record-error-player-dup'));
+      if (timed && !positive(minutes)) errors.push(msg('record-error-minutes'));
+      if (!atLeastZero(buyins)) errors.push(msg('record-error-buyins'));
+      if (!atLeastZero(cashout)) errors.push(msg('record-error-cashout'));
+      // A missing buy-in size or big blind is reported once, on the session fields.
+      const computed = buyinPnl({ buyins, cashout, buyinBb, bigBlind: bb });
+      if (computed && (computed.pnl > limit || computed.pnl < -limit)) errors.push(msg('record-error-pnl'));
+      let result = null;
+      if (!errors.length && !duplicate && computed) {
+        result = { player };
+        if (timed) result.played_minutes = Number(minutes);
+        result.pnl = Number(computed.pnl);
+      }
+      return { errors, duplicate, result };
+    });
+
+    const results = rows.filter((row) => row.result).map((row) => row.result);
+    const rowsOk = rows.length > 0 && results.length === rows.length;
+    // Every session record needs played minutes: no time, no JSON.
+    const ready = timed && rowsOk && Object.keys(meta).length === 0;
+    let session = null;
+    let net = 0;
+    if (ready) {
+      const weekday = day.toLocaleDateString('en', { weekday: 'long' }).toLowerCase();
+      session = { schema_version: 1, id: `${date}-${weekday}`, date, currency, small_blind: Number(sb), big_blind: Number(bb), results };
+      net = results.reduce((sum, result) => sum + result.pnl, 0);
+    }
+    return { meta, rows, results, rowsOk, timed, ready, session, net };
+  }
+
+  // When errors show. Nothing is red while a sheet is being filled in. The
+  // first "validate" (or copy) turns errors on; from then on they follow every
+  // edit, so a fixed field clears at once and a newly broken one shows at once.
+  // Only "new session" and a fresh page load turn them off again.
+  const ERROR_EVENTS = {
+    validate: true, copy: true, reset: false, load: false,
+    edit: null, add: null, remove: null, language: null,
+  };
+  function errorsShown(shown, event) {
+    if (!Object.hasOwn(ERROR_EVENTS, event)) throw new Error(`unknown score sheet event: ${event}`);
+    return ERROR_EVENTS[event] ?? shown;
+  }
+
+  // Everything the page draws about errors, from whether they show and the check.
+  // A typed duplicate name is flagged beside the name at all times.
+  function errorView(shown, check, freePlayers = false) {
+    let status = null;
+    if (shown && check.ready) {
+      status = check.net !== 0
+        ? { ...msg('record-status-net', { value: String(check.net), unit: check.session.currency }), tone: 'warn' }
+        : { ...msg('record-status-ok'), tone: 'ok' };
+    } else if (shown) {
+      status = { ...msg(check.timed ? 'record-status-has-errors' : 'record-error-time-off'), tone: 'error' };
+    }
+    return {
+      meta: shown ? check.meta : {},
+      rows: check.rows.map((row) => ({
+        messages: shown ? row.errors : [],
+        duplicateHint: freePlayers && row.duplicate,
+      })),
+      status,
+      json: shown ? check.session : null,
+      copyable: check.ready,
+    };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { settle, playerKey, buyinPnl, checkSheet, errorsShown, errorView };
+  }
   if (!root.document) return;
   const document = root.document;
   const get = (id) => document.getElementById(id);
@@ -264,9 +382,7 @@
       row.remove();
       saveDraft();
       syncPlayerOptions();
-      updateGenerateButton();
-      renderPreview();
-      renderSettlement();
+      refresh('remove');
     });
 
     const calc = document.createElement('p');
@@ -286,8 +402,7 @@
   }
 
   // --- one row per player ---
-  // Players chosen in other rows are disabled; the duplicate check in
-  // validateRows stays as a safety net.
+  // Roster players chosen in other rows are disabled; checkSheet still rejects repeats.
   function playerSelects() {
     return [...rows.querySelectorAll('[data-record-role="player"]')];
   }
@@ -297,25 +412,8 @@
     return playerList.find((player) => !used.has(player)) || '';
   }
 
-  // Typed names: flag every repeat of an earlier name in this session as it is typed.
-  function markDuplicateNames() {
-    const seen = new Set();
-    for (const input of playerSelects()) {
-      const key = playerKey(input.value);
-      const duplicate = Boolean(key) && seen.has(key);
-      if (key) seen.add(key);
-      const hint = input.parentElement.querySelector('[data-record-role="player-dup"]');
-      if (hint) hint.textContent = duplicate ? t('record-error-player-dup') : '';
-      if (duplicate) input.setAttribute('aria-invalid', 'true');
-      else input.removeAttribute('aria-invalid');
-    }
-  }
-
   function syncPlayerOptions() {
-    if (freePlayers) {
-      markDuplicateNames();
-      return;
-    }
+    if (freePlayers) return;
     const selects = playerSelects();
     const used = new Set(selects.map((select) => select.value).filter(Boolean));
     for (const select of selects) {
@@ -326,98 +424,29 @@
     addBtn.disabled = playerList.length > 0 && selects.length >= playerList.length;
   }
 
-  // --- validators ---
-  function isIntString(s) {
-    if (typeof s !== 'string' || !s.trim()) return false;
-    if (s === '-') return false;
-    // optional leading sign, only digits after
-    return /^-?\d+$/.test(s.trim());
-  }
+  // --- errors: drawn from checkSheet and errorView on every change ---
+  const META_INPUTS = { date: dateInput, currency: currencyInput, small_blind: sbInput, big_blind: bbInput, buyin_bb: buyinInput };
+  const say = (message) => t(message.id, message.args);
+  let errorsOn = false;
 
-  function validateMeta() {
-    const errors = {};
-    const date = dateInput.value.trim();
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-    if (!m) {
-      errors.date = t('record-error-date');
-    } else {
-      const [, y, mo, d] = m;
-      const dt = new Date(Number(y), Number(mo) - 1, Number(d));
-      if (
-        dt.getFullYear() !== Number(y) ||
-        dt.getMonth() !== Number(mo) - 1 ||
-        dt.getDate() !== Number(d)
-      ) {
-        errors.date = t('record-error-date');
-      }
-    }
-
-    const currency = currencyInput.value.trim();
-    if (!/^[A-Z]{3}$/.test(currency)) {
-      errors.currency = t('record-error-currency');
-    }
-
-    const sbRaw = sbInput.value.trim();
-    const bbRaw = bbInput.value.trim();
-    if (!isIntString(sbRaw) || Number(sbRaw) <= 0) {
-      errors.small_blind = t('record-error-blind-positive');
-    } else if (!isIntString(bbRaw) || Number(bbRaw) <= 0) {
-      errors.big_blind = t('record-error-blind-positive');
-    } else if (Number(sbRaw) > Number(bbRaw)) {
-      errors.big_blind = t('record-error-blind-order');
-    }
-    // PnL comes from buy-ins, so their size is required; it never reaches the JSON.
-    const buyinRaw = buyinInput.value.trim();
-    if (!isIntString(buyinRaw) || Number(buyinRaw) <= 0) {
-      errors.buyin_bb = t('record-error-buyin-bb');
-    }
-    return errors;
-  }
-
-  function validateRows() {
-    const results = [];
-    const seen = new Set();
-    const rowErrors = [];
-    for (const row of rows.children) {
-      const player = row.querySelector('[data-record-role="player"]').value.trim();
-      const minutesRaw = row.querySelector('[data-record-role="minutes"]').value.trim();
-      const errs = [];
-      if (!player) errs.push(t(freePlayers ? 'record-error-player-name-missing' : 'record-error-player-missing'));
-      else if (!freePlayers && !playerList.includes(player)) errs.push(t('record-error-player-unknown', { id: player }));
-      // Typed names show a repeat beside the name already, so it is not repeated
-      // in the row's message, but the row still blocks the JSON.
-      const duplicate = Boolean(player) && seen.has(playerKey(player));
-      if (duplicate && !freePlayers) errs.push(t('record-error-player-dup'));
-      if (player) seen.add(playerKey(player));
-      if (timeInput.checked && (!isIntString(minutesRaw) || Number(minutesRaw) <= 0)) errs.push(t('record-error-minutes'));
-      const buyinsRaw = row.querySelector('[data-record-role="buyins"]').value.trim();
-      const cashoutRaw = row.querySelector('[data-record-role="cashout"]').value.trim();
-      if (!isIntString(buyinsRaw) || Number(buyinsRaw) < 0) errs.push(t('record-error-buyins'));
-      if (!isIntString(cashoutRaw) || Number(cashoutRaw) < 0) errs.push(t('record-error-cashout'));
-      // A missing buy-in size or big blind is reported once, on the session fields.
-      const computed = buyinPnl({ buyins: buyinsRaw, cashout: cashoutRaw, buyinBb: buyinInput.value, bigBlind: bbInput.value });
-      const limit = BigInt(Number.MAX_SAFE_INTEGER);
-      if (computed && (computed.pnl > limit || computed.pnl < -limit)) errs.push(t('record-error-pnl'));
-      const invalid = errs.length > 0 || duplicate || !computed;
-      if (invalid) rowErrors.push({ row, errs });
-      if (!invalid) {
-        const result = { player };
-        if (timeInput.checked) result.played_minutes = Number(minutesRaw);
-        result.pnl = Number(computed.pnl);
-        results.push(result);
-      }
-    }
-    return { results, rowErrors };
+  function readSheet() {
+    return {
+      date: dateInput.value, currency: currencyInput.value, sb: sbInput.value, bb: bbInput.value,
+      buyinBb: buyinInput.value, timed: timeInput.checked, freePlayers, roster: playerList,
+      rows: [...rows.children].map((row) => {
+        const value = (role) => row.querySelector(`[data-record-role="${role}"]`).value;
+        return { player: value('player'), minutes: value('minutes'), buyins: value('buyins'), cashout: value('cashout') };
+      }),
+    };
   }
 
   function showRowError(row, messages) {
     let box = row.querySelector('.record-row-error');
+    row.classList.toggle('record-row-invalid', messages.length > 0);
     if (!messages.length) {
-      if (box) box.remove();
-      row.classList.remove('record-row-invalid');
+      box?.remove();
       return;
     }
-    row.classList.add('record-row-invalid');
     if (!box) {
       box = document.createElement('div');
       box.className = 'record-row-error';
@@ -426,116 +455,54 @@
     box.textContent = messages.join(' · ');
   }
 
-  function clearMetaErrors() {
-    document.querySelectorAll('[data-error-for]').forEach((el) => (el.textContent = ''));
-    [dateInput, currencyInput, sbInput, bbInput, buyinInput].forEach((el) => el.removeAttribute('aria-invalid'));
-  }
-
-  function showMetaErrors(errors) {
-    for (const [key, msg] of Object.entries(errors)) {
+  // Checks the sheet and redraws every error, the status and the JSON preview.
+  function refresh(event) {
+    errorsOn = errorsShown(errorsOn, event);
+    const check = checkSheet(readSheet());
+    const view = errorView(errorsOn, check, freePlayers);
+    for (const [key, input] of Object.entries(META_INPUTS)) {
+      const message = view.meta[key];
       const box = document.querySelector(`[data-error-for="${key}"]`);
-      if (box) box.textContent = msg;
-      const input = {
-        date: dateInput,
-        currency: currencyInput,
-        small_blind: sbInput,
-        big_blind: bbInput,
-        buyin_bb: buyinInput,
-      }[key];
-      if (input) input.setAttribute('aria-invalid', 'true');
+      if (box) box.textContent = message ? say(message) : '';
+      if (message) input.setAttribute('aria-invalid', 'true');
+      else input.removeAttribute('aria-invalid');
     }
-  }
-
-  function generateSession() {
-    const metaErrors = validateMeta();
-    const { results, rowErrors } = validateRows();
-
-    clearMetaErrors();
-    document.querySelectorAll('.record-row').forEach((r) => showRowError(r, []));
-
-    const valid =
-      timeInput.checked &&
-      Object.keys(metaErrors).length === 0 &&
-      rowErrors.length === 0 &&
-      results.length > 0;
-
-    if (!valid) {
-      showMetaErrors(metaErrors);
-      for (const { row, errs } of rowErrors) showRowError(row, errs);
-      // Every session record needs played minutes: no time, no JSON.
-      statusEl.textContent = t(timeInput.checked ? 'record-status-has-errors' : 'record-error-time-off');
-      statusEl.classList.add('record-status-error');
-      statusEl.classList.remove('record-status-ok');
-      return null;
+    [...rows.children].forEach((row, index) => {
+      const { messages, duplicateHint } = view.rows[index];
+      showRowError(row, messages.map(say));
+      const hint = row.querySelector('[data-record-role="player-dup"]');
+      if (!hint) return;
+      hint.textContent = duplicateHint ? t('record-error-player-dup') : '';
+      const name = row.querySelector('[data-record-role="player"]');
+      if (duplicateHint) name.setAttribute('aria-invalid', 'true');
+      else name.removeAttribute('aria-invalid');
+    });
+    if (view.status) {
+      statusEl.textContent = say(view.status);
+      statusEl.classList.remove('record-status-error', 'record-status-warn', 'record-status-ok');
+      statusEl.classList.add(`record-status-${view.status.tone}`);
     }
-
-    const date = dateInput.value.trim();
-    const currency = currencyInput.value.trim();
-    const sb = Number(sbInput.value);
-    const bb = Number(bbInput.value);
-    const weekday = new Date(date).toLocaleDateString('en', { weekday: 'long' }).toLowerCase();
-    const id = `${date}-${weekday}`;
-
-    const session = {
-      schema_version: 1,
-      id,
-      date,
-      currency,
-      small_blind: sb,
-      big_blind: bb,
-      results,
-    };
-    const net = results.reduce((s, r) => s + r.pnl, 0);
-    if (net !== 0) {
-      statusEl.textContent = t('record-status-net', { value: String(net), unit: currency });
-      statusEl.classList.remove('record-status-error', 'record-status-ok');
-      statusEl.classList.add('record-status-warn');
-    } else {
-      statusEl.textContent = t('record-status-ok');
-      statusEl.classList.remove('record-status-error', 'record-status-warn');
-      statusEl.classList.add('record-status-ok');
+    if (errorsOn) {
+      jsonOutput.textContent = view.json ? JSON.stringify(view.json, null, 2) : '';
+      if (view.json) jsonOutput.removeAttribute('data-invalid');
+      else jsonOutput.setAttribute('data-invalid', 'true');
     }
-    return session;
-  }
-
-  function renderPreview() {
-    const session = generateSession();
-    if (session) {
-      jsonOutput.textContent = JSON.stringify(session, null, 2);
-      jsonOutput.removeAttribute('data-invalid');
-    } else {
-      jsonOutput.textContent = '';
-      jsonOutput.dataset.empty = t('record-preview-empty');
-      jsonOutput.setAttribute('data-invalid', 'true');
-    }
-    updateGenerateButton();
-    return session;
-  }
-
-  function updateGenerateButton() {
-    // re-validate to decide button state (no side effects on UI here)
-    const metaErrors = validateMeta();
-    const { rowErrors, results } = validateRows();
-    const ok =
-      timeInput.checked &&
-      Object.keys(metaErrors).length === 0 &&
-      rowErrors.length === 0 &&
-      results.length > 0;
-    copyJsonBtn.disabled = !ok;
-    return ok;
+    copyJsonBtn.disabled = !view.copyable;
+    renderSettlement(check);
+    return check;
   }
 
   // --- settlement ---
   // Uses only rows that already validate; never changes inputs, status or JSON preview.
-  function renderSettlement() {
+  function renderSettlement(check) {
     if (!settleList) return;
     const currency = currencyInput.value.trim();
-    const { results, rowErrors } = validateRows();
+    const { results, rowsOk } = check;
     const amount = value => i18n ? i18n.number(String(value)) : String(value);
     settleLines = [];
     settleList.replaceChildren();
     settleSummary.classList.remove('record-status-warn', 'record-status-ok');
-    if (rowErrors.length || results.length < 2) {
+    if (!rowsOk || results.length < 2) {
       settleSummary.textContent = t('record-settle-pending');
     } else {
       const { net, transfers } = settle(results);
@@ -635,12 +602,11 @@
     createRow(firstUnusedPlayer());
     saveDraft();
     syncPlayerOptions();
-    updateGenerateButton();
-    renderSettlement();
+    refresh('add');
   });
   validateBtn.addEventListener('click', (e) => {
     e.preventDefault();
-    renderPreview();
+    refresh('validate');
   });
 
   function applyTimed() {
@@ -652,15 +618,13 @@
     fillFromBuyins();
     saveDraft();
     syncPlayerOptions();
-    updateGenerateButton();
-    renderSettlement();
+    refresh('edit');
   });
-  form.addEventListener('change', renderSettlement);
 
   let copyJsonTimer;
   copyJsonBtn.addEventListener('click', async (e) => {
     e.preventDefault();
-    const session = renderPreview();
+    const { session } = refresh('copy');
     if (!session) return;
     let key = 'record-copy-json-done';
     try {
@@ -672,7 +636,7 @@
     clearTimeout(copyJsonTimer);
     copyJsonTimer = setTimeout(() => { copyJsonBtn.textContent = t('record-copy-json'); }, 2000);
   });
-  i18n?.subscribe(() => { syncPlayerOptions(); fillFromBuyins(); renderSettlement(); });
+  i18n?.subscribe(() => { fillFromBuyins(); refresh('language'); });
 
   // Clearing takes a second click, so a stray tap cannot wipe a session.
   let resetTimer;
@@ -699,10 +663,11 @@
     buyinInput.value = '';
     timeInput.checked = false;
     seedRows();
-    afterLoad();
     jsonOutput.textContent = '';
+    jsonOutput.removeAttribute('data-invalid');
     statusEl.textContent = '';
-    clearMetaErrors();
+    statusEl.classList.remove('record-status-error', 'record-status-warn', 'record-status-ok');
+    afterLoad('reset');
   });
 
   // --- init ---
@@ -719,12 +684,11 @@
     }
   }
 
-  function afterLoad() {
+  function afterLoad(event) {
     applyTimed();
     fillFromBuyins();
     syncPlayerOptions();
-    updateGenerateButton();
-    renderSettlement();
+    refresh(event);
   }
 
   if (loadDraft()) {
@@ -733,5 +697,5 @@
   } else {
     seedRows();
   }
-  afterLoad();
+  afterLoad('load');
 })(typeof window !== 'undefined' ? window : globalThis);

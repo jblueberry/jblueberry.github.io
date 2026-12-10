@@ -6,11 +6,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0c120f">
   <link id="site-icon" rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg" data-dark-icon="favicon.svg" data-light-icon="favicon-light.svg">
-  <script src="assets/i18n.2d28b30aa162f3c2.js"></script>
+  <script src="assets/i18n.9aed710f397d33bf.js"></script>
   <script src="assets/theme.62b2fa7c1f1ead20.js"></script>
   <meta name="description" content="PokerClub 牌局档案与单场明细。" data-l10n-attrs='{"content":"common-meta-archive"}'>
   <title data-l10n-id="pot-limit-document-title">底池限注计算器 · PokerClub</title>
-  <link rel="stylesheet" href="assets/site.f507cec038a7ecaa.css">
+  <link rel="stylesheet" href="assets/site.c01eb537eb3b5ca2.css">
 </head>
 <body class="pot-limit-page">
 <main>
@@ -53,12 +53,15 @@
   <h2 id="pot-limit-presets-heading" data-l10n-id="pot-limit-presets">常见局面（点一下填入，以 1/2 盲注为例）</h2>
   <div id="pot-limit-presets" class="pot-limit-presets"></div>
 </section>
-<section class="pot-limit-notes panel">
+<details id="pot-limit-notes" class="pot-limit-notes panel">
+  <summary data-l10n-id="pot-limit-notes">规则说明</summary>
+  <div class="pot-limit-notes-body">
   <div><h2 data-l10n-id="pot-limit-why-title">为什么是“先跟再加”</h2><p data-l10n-id="pot-limit-why-rule">底池限注规定，加注的部分最多等于你跟注之后的底池。所以最大加注到 = 当前最高下注 +（中间的底池 + 本街所有人面前的下注 + 你的跟注额）。</p><p data-l10n-id="pot-limit-why-shortcut">只有一个人下注、你面前没有筹码时，可以用口诀：最大加注到 = 3 × 下注 + 下注前的底池。例如底池 20，对手下 10：3 × 10 + 20 = 50。</p></div>
   <div><h2 data-l10n-id="pot-limit-traps-title">容易算错的地方</h2><p data-l10n-id="pot-limit-traps-blinds">翻前大盲算作一次下注：1/2 开池最多加到 7（跟 2，底池 5，再加 5）。你已经放在面前的筹码（比如小盲）照样算进底池，但“还需放入”要扣掉它。</p><p data-l10n-id="pot-limit-traps-min">最小加注按上一次加注的幅度算，至少一个大盲。不足额的全下不重新开放加注，这里按最高两档下注估算，遇到这种情况以荷官为准。</p></div>
-</section>
+  </div>
+</details>
 <noscript><p class="pot-limit-hint" data-l10n-id="pot-limit-noscript">启用 JavaScript 后才能使用计算器。</p></noscript>
-<script src="assets/pot-limit.1bf4a643622a29b0.js"></script>
+<script src="assets/pot-limit.143f977e56d2b2f7.js"></script>
 
   <footer><span data-l10n-id='common-footer'>PokerClub / 俱乐部牌局档案</span><a href="index.html" data-l10n-id='common-back-home'>← 返回总排行榜</a></footer>
 </main>

@@ -279,6 +279,10 @@
         .then(() => done('pot-limit-copied'), () => done('pot-limit-copy-failed'));
     }
   });
+  // The rules read open on a desktop; on a phone they fold away under one line.
+  const notes = $('pot-limit-notes');
+  const narrow = '(max-width: 760px), (max-width: 1050px) and (hover: none) and (pointer: coarse)';
+  if (notes && !root.matchMedia?.(narrow).matches) notes.open = true;
   i18n?.subscribe(() => { renderRows(); calculate(); });
   fill();
 })(typeof window !== 'undefined' ? window : globalThis);

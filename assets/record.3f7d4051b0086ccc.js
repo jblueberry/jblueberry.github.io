@@ -146,7 +146,7 @@
   // --- row factory ---
   function numberField(role, key, value, min) {
     const field = document.createElement('label');
-    field.className = 'record-field';
+    field.className = `record-field record-${role}-field`;
     field.innerHTML = `<span class="label" data-l10n-id="${key}">${t(key)}</span>`;
     const input = document.createElement('input');
     input.type = 'number';
@@ -165,7 +165,7 @@
 
     // player: a roster select, or a free-text name on the redacted site
     const playerField = document.createElement('label');
-    playerField.className = 'record-field';
+    playerField.className = 'record-field record-player-field';
     playerField.innerHTML = `<span class="label" data-l10n-id="common-player">${t('common-player')}</span>`;
     if (freePlayers) {
       const name = document.createElement('input');
@@ -215,7 +215,7 @@
 
     // pnl
     const pnlField = document.createElement('label');
-    pnlField.className = 'record-field';
+    pnlField.className = 'record-field record-pnl-field';
     pnlField.innerHTML = `<span class="label" data-l10n-id="record-pnl">${t('record-pnl')}</span>`;
     // Never typed: always cash-out minus buy-ins (see fillFromBuyins).
     const pnlInput = document.createElement('input');

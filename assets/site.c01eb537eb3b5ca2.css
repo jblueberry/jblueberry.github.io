@@ -836,13 +836,15 @@
 .pot-limit-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #1a1712; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .pot-limit-preset:hover { border-color: var(--gold); }
 .pot-limit-preset small { color: var(--muted); font-size: 13px; }
-.pot-limit-notes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+.pot-limit-notes > summary { color: var(--gold); font-size: 18px; cursor: pointer; min-height: 32px; }
+.pot-limit-notes[open] > summary { margin-bottom: 14px; }
+.pot-limit-notes-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
 .pot-limit-notes p { margin: 0 0 10px; color: var(--muted); }
 [data-theme="light"] .pot-limit-row input, [data-theme="light"] .pot-limit-preset { border-color: var(--line); background: var(--surface); }
 [data-theme="light"] .pot-limit-result { border-color: #b8c7b0; background: radial-gradient(120% 90% at 25% 0, #2d6b4c, #1d5238 60%, #174530); }
 [data-theme="light"] .pot-limit-result .pot-limit-max { color: #f1d488; }
 @media (max-width: 860px) {
-  .pot-limit-layout, .pot-limit-notes { grid-template-columns: minmax(0, 1fr); }
+  .pot-limit-layout, .pot-limit-notes-body { grid-template-columns: minmax(0, 1fr); }
   .pot-limit-result { position: static; order: -1; }
 }
 @media (max-width: 760px) {
@@ -1132,15 +1134,68 @@
   #stats-table.mobile-cards:not(.bb-only) td:nth-child(3) { display: none; }
   /* Archive: the session title already carries date, currency and stakes. */
   .archive-table.mobile-cards td:first-child:not([colspan]), .archive-table.mobile-cards td:nth-child(3) { display: none; }
-  /* Record page: tighter form. */
+  /* Tool pages: the tabs already say where you are, so the eyebrow, breadcrumb and intro go. */
+  body:is(.record-page, .pot-limit-page) :is(.breadcrumbs, .page-heading .label, .page-heading p) { display: none; }
+  body:is(.record-page, .pot-limit-page) .page-heading { margin: 14px 0 12px; }
+  body:is(.record-page, .pot-limit-page) .page-heading h1 { font-size: 24px; }
+  /* Record page: one compact card per player, explanations only where they change a decision. */
   .record-page .panel { padding: 14px 12px; }
-  .record-grid { gap: 10px; }
-  .record-field .label { font-size: 11px; letter-spacing: .5px; }
-  .record-field input, .record-field select { min-height: 42px; padding: 7px 12px; }
-  .record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .record-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; }
-  .record-row > .record-field:first-child, .record-row-error { grid-column: 1 / -1; }
-  .record-row-remove { grid-column: 1 / -1; min-height: 36px; padding-block: 4px; }
+  #record-form { gap: 12px; }
+  #record-form .section-heading { margin-bottom: 10px; }
+  #record-form .section-heading p, .record-id-hint, .record-row-calc { display: none; }
+  #record-form h2 { font-size: 17px; }
+  .record-meta h2, .record-players h2, .record-settlement h2, .record-preview h2 { margin-bottom: 10px; }
+  .record-grid { gap: 8px; }
+  .record-field { gap: 3px; }
+  .record-field .label { font-size: 11px; letter-spacing: .3px; line-height: 1.3; }
+  .record-field input, .record-field select { min-height: 42px; padding: 7px 10px; }
+  /* Session: date and currency, then small blind, big blind and buy-in size. */
+  .record-meta .record-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: end; }
+  .record-meta .record-field { grid-column: span 2; }
+  .record-meta .record-field:first-child { grid-column: span 4; }
+  .record-buyin-amount { display: none; }
+  .record-check { min-height: 36px; margin-top: 8px; }
+  .record-error:empty { display: none; }
+  /* Player: name and remove on top, then buy-ins, cash-out and PnL (and minutes when timed). */
+  .record-rows { gap: 8px; }
+  .record-row { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "player player player remove" "buyins cashout pnl pnl"; gap: 6px 8px; padding: 10px; align-items: end; }
+  #record-form.record-timed .record-row { grid-template-areas: "player player player remove" "minutes buyins cashout pnl"; }
+  .record-player-field { grid-area: player; }
+  .record-minutes-field { grid-area: minutes; }
+  .record-buyins-field { grid-area: buyins; }
+  .record-cashout-field { grid-area: cashout; }
+  .record-pnl-field { grid-area: pnl; }
+  .record-row-remove { grid-area: remove; min-height: 42px; padding: 4px 8px; font-size: 14px; }
+  .record-row-error { grid-column: 1 / -1; margin-top: 2px; }
+  .record-actions { flex-wrap: wrap; gap: 8px; }
+  .record-actions .theme-toggle { min-height: 40px; padding: 7px 12px; font-size: 14px; }
+  .record-settlement-list { font-size: 15px; }
+  .record-json { max-height: 260px; margin: 8px 0; padding: 12px; font-size: 12px; }
+  .record-json:empty { display: none; }
+  /* Pot-limit calculator: the answer first and tight, examples two by two, rules folded. */
+  .pot-limit-layout { gap: 12px; }
+  .pot-limit-inputs, .pot-limit-result, .pot-limit-examples, .pot-limit-notes { padding: 14px 12px; }
+  .pot-limit-examples, .pot-limit-notes { margin-top: 12px; }
+  .pot-limit-max { font-size: 56px; }
+  .pot-limit-put { font-size: 15px; }
+  .pot-limit-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 12px 0; }
+  .pot-limit-figures div { padding: 7px 8px; }
+  .pot-limit-figures span { font-size: 11.5px; line-height: 1.3; }
+  .pot-limit-figures b { font-size: 18px; }
+  .pot-limit-bar { height: 18px; }
+  .pot-limit-legend { gap: 4px 12px; font-size: 13px; }
+  .pot-limit-steps { margin-top: 12px; gap: 3px; font-size: 14px; }
+  .pot-limit-result .theme-toggle { min-height: 38px; margin-top: 12px; padding: 6px 12px; font-size: 14px; }
+  .pot-limit-inputs h2, .pot-limit-examples h2 { font-size: 17px; margin-bottom: 10px; }
+  .pot-limit-inputs h3 { margin: 14px 0 8px; font-size: 13px; }
+  .pot-limit-inputs .record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .pot-limit-own { margin-top: 12px; padding-top: 12px; }
+  .pot-limit-hint { font-size: 12px; }
+  .pot-limit-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .pot-limit-preset { padding: 8px 10px; gap: 0; font-size: 14px; line-height: 1.35; }
+  .pot-limit-preset small { font-size: 12px; }
+  .pot-limit-notes > summary { font-size: 16px; }
+  .pot-limit-notes p { font-size: 14px; }
 }
 @media (max-width: 360px) {
   .brand { font-size: 16px; }

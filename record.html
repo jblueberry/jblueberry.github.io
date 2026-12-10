@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0c120f">
+  <link id="site-icon" rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg" data-dark-icon="favicon.svg" data-light-icon="favicon-light.svg">
+  <script src="assets/i18n.2d28b30aa162f3c2.js"></script>
+  <script src="assets/theme.62b2fa7c1f1ead20.js"></script>
+  <meta name="description" content="PokerClub 牌局档案与单场明细。" data-l10n-attrs='{"content":"common-meta-archive"}'>
+  <title data-l10n-id="record-document-title">牌局记分 · PokerClub</title>
+  <link rel="stylesheet" href="assets/site.f507cec038a7ecaa.css">
+</head>
+<body class="record-page">
+<main>
+  <header><a class="brand-link" href="index.html" aria-label="PokerClub 首页" data-l10n-attrs='{"aria-label":"nav-home"}'><span class="brand">PokerClub</span><span class="label">NL HOLD’EM · CLUB RECORDS</span></a><nav aria-label="页面导航" data-l10n-attrs='{"aria-label":"nav-label"}'><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><a href="record.html" aria-current="page" data-l10n-id='nav-record'>记分</a><a href="pot-limit.html" data-l10n-id='nav-pot-limit'>底池限注</a></nav><span class="badge" data-l10n-id='common-local-badge'>本地牌局档案</span><span class="language-control"><span id="locale-current" aria-hidden="true">🇨🇳 简体中文</span><select id="locale-switch" data-l10n-attrs="{&quot;aria-label&quot;:&quot;language-select&quot;}" aria-label="选择页面语言"><option value="zh-CN">🇨🇳 简体中文</option><option value="zh-HK">🇭🇰 繁體中文（香港）</option><option value="zh-TW">🇹🇼 繁體中文（台灣）</option><option value="canto-HK">🇭🇰 廣東話（口語）</option><option value="en">🇬🇧 English</option><option value="en-SG">🇸🇬 Singlish</option><option value="ms">🇲🇾 Bahasa Melayu</option><option value="fr">🇫🇷 Français</option><option value="es">🇪🇸 Español</option><option value="ja">🇯🇵 日本語</option><option value="ko">🇰🇷 한국어</option></select></span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换到浅色模式" data-l10n-attrs='{"aria-label":"common-switch-light"}' data-l10n-id='common-theme-light'>☀ 浅色</button></header>
+  <div class="breadcrumbs"><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><span>/</span><span data-l10n-id="record-title">牌局记分</span></div>
+<section class="page-heading"><div class="label">SESSION JSON BUILDER</div><h1 data-l10n-id='record-title'>牌局记分</h1><p data-l10n-id='record-intro'>填写本场牌局信息，生成严格匹配数据格式的 JSON 文件，保存到 data/sessions/ 目录即可纳入统计。只在浏览器本地生成，不会写入服务器。</p></section>
+<form id="record-form" class="record-page" novalidate>
+  <section class="record-meta panel" aria-labelledby="record-meta-heading">
+    <h2 id="record-meta-heading" data-l10n-id="record-meta">牌局基本信息</h2>
+    <div class="record-grid">
+      <label class="record-field">
+        <span class="label" data-l10n-id="record-date">日期</span>
+        <input id="record-date" type="date" required aria-required="true" data-l10n-attrs='{"aria-label":"record-date"}' aria-label="日期">
+        <small class="record-error" data-error-for="date"></small>
+      </label>
+      <label class="record-field">
+        <span class="label" data-l10n-id="record-currency">货币代码（三位大写，如 SGD）</span>
+        <input id="record-currency" type="text" maxlength="3" placeholder="SGD" required pattern="[A-Z]{3}" aria-required="true" data-l10n-attrs='{"aria-label":"record-currency"}' aria-label="货币代码（三位大写，如 SGD）">
+        <small class="record-error" data-error-for="currency"></small>
+      </label>
+      <label class="record-field">
+        <span class="label" data-l10n-id="record-small-blind">小盲 (sb)</span>
+        <input id="record-sb" type="number" min="1" step="1" value="1" required aria-required="true" data-l10n-attrs='{"aria-label":"record-small-blind"}' aria-label="小盲 (sb)">
+        <small class="record-error" data-error-for="small_blind"></small>
+      </label>
+      <label class="record-field">
+        <span class="label" data-l10n-id="record-big-blind">大盲 (bb)</span>
+        <input id="record-bb" type="number" min="1" step="1" value="2" required aria-required="true" data-l10n-attrs='{"aria-label":"record-big-blind"}' aria-label="大盲 (bb)">
+        <small class="record-error" data-error-for="big_blind"></small>
+      </label>
+      <label class="record-field">
+        <span class="label" data-l10n-id="record-buyin-bb">一手买入（BB）</span>
+        <input id="record-buyin-bb" type="number" min="1" step="1" inputmode="numeric" data-l10n-attrs='{"aria-label":"record-buyin-bb"}' aria-label="一手买入（BB）">
+        <small class="record-error" data-error-for="buyin_bb"></small>
+        <small id="record-buyin-amount" class="record-buyin-amount"></small>
+      </label>
+    </div>
+    <label class="record-check"><input id="record-track-time" type="checkbox"><span data-l10n-id="record-track-time">记录游戏时间</span></label>
+    <p class="record-id-hint" data-l10n-id="record-track-time-hint">勾选后每位玩家都要填写参与时长。不勾也能结算，但生成 JSON 必须记录时间。</p>
+    <p class="record-id-hint" data-l10n-id="record-id-hint" data-l10n-args='{"date":""}'></p>
+  </section>
+  <section class="record-players panel" aria-labelledby="record-players-heading">
+    <div class="section-heading"><div><h2 id="record-players-heading" data-l10n-id="record-players-title">玩家结果</h2><p data-l10n-id="record-players-intro">逐位填写每名玩家的买入次数和离桌筹码，PnL 会自动算出。</p></div>
+      <div class="record-actions">
+        <button id="record-add-player" class="theme-toggle" type="button" data-l10n-id="record-add-player">＋ 添加玩家</button>
+        <button id="record-reset" class="theme-toggle" type="button" data-l10n-id="record-reset">新的一场</button>
+      </div>
+    </div>
+    <div id="record-rows" class="record-rows"></div>
+  </section>
+  <section class="record-settlement panel" aria-labelledby="record-settlement-heading">
+    <div class="section-heading"><div><h2 id="record-settlement-heading" data-l10n-id="record-settle-title">结算方案</h2><p data-l10n-id="record-settle-intro">按最少转账笔数结清本场盈亏：每位输家只转一笔，差额由赢家之间再转。只在浏览器内计算。</p></div>
+      <div class="record-actions">
+        <button id="record-settle-copy" class="theme-toggle" type="button" disabled>复制转账清单</button>
+      </div>
+    </div>
+    <p id="record-settle-summary" class="record-status" role="status" aria-live="polite"></p>
+    <ol id="record-settlement" class="record-settlement-list"></ol>
+  </section>
+  <section class="record-preview panel" aria-labelledby="record-preview-heading">
+    <div class="section-heading"><div><h2 id="record-preview-heading" data-l10n-id="record-preview">JSON 预览</h2><p data-l10n-id="record-preview-intro">绿色表示验证通过，复制后保存到 data/sessions/ 即可。</p></div>
+      <div class="record-actions">
+        <button id="record-validate" class="theme-toggle" type="button" data-l10n-id="record-validate">验证并生成</button>
+        <button id="record-copy-json" class="theme-toggle" type="button" disabled data-l10n-id="record-copy-json">复制 JSON</button>
+      </div>
+    </div>
+    <pre id="record-json" class="record-json" aria-live="polite" data-empty="record-preview-empty" data-l10n-attrs='{"data-empty":"record-preview-empty"}'></pre>
+    <p id="record-status" class="record-status" role="status" aria-live="polite"></p>
+  </section>
+</form>
+<script src="assets/record.d262f0e2a0fd2ef0.js"></script>
+
+  <footer><span data-l10n-id='common-footer'>PokerClub / 俱乐部牌局档案</span><a href="index.html" data-l10n-id='common-back-home'>← 返回总排行榜</a></footer>
+</main>
+<script src="assets/responsive.75871d82e2aa2cd1.js"></script>
+</body>
+</html>

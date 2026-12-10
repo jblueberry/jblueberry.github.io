@@ -751,7 +751,7 @@
 .record-id-hint { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .record-actions { display: flex; gap: 10px; }
 .record-rows { display: flex; flex-direction: column; gap: 10px; }
-.record-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 12px; align-items: end; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.record-row { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)) auto; gap: 12px; align-items: end; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .record-row.record-row-invalid { border-color: #c97d55; }
 .record-row-remove { min-height: 44px; white-space: nowrap; }
 .record-row-error { grid-column: 1 / -1; margin: 6px 0 0; padding: 8px 12px; border-radius: 6px; background: #3a1f15; color: #e8a36e; font-size: 13px; }
@@ -768,10 +768,87 @@
 .record-status-warn { color: #d4a24a; }
 .record-settlement-list { margin: 10px 0 0; padding-left: 1.6em; display: flex; flex-direction: column; gap: 6px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .record-settlement-list:empty { display: none; }
+/* Buy-ins: the calculation behind an auto-filled PnL, under its row. */
+.record-row-calc { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.record-row-calc:empty { display: none; }
+.record-field input[readonly] { color: var(--gold); background: transparent; border-style: dashed; cursor: default; }
+.record-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; cursor: pointer; }
+.record-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--gold); cursor: pointer; }
+.record-check + .record-id-hint { margin-top: 0; }
+/* Play time is optional for settling up; its column shows only when ticked. */
+#record-form:not(.record-timed) .record-minutes-field { display: none; }
+@media (min-width: 1101px) { #record-form:not(.record-timed) .record-row { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto; } }
+.record-buyin-amount { color: var(--muted); font-size: 12px; }
+.record-buyin-amount:empty { display: none; }
+@media (min-width: 761px) and (max-width: 1100px) { .record-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .record-row-remove { grid-column: 3; } }
+/* Typed-name duplicate hint: under the name, without pushing the row's other fields out of line. */
+.record-field:has(> [data-record-role="player-dup"]) { position: relative; }
+.record-field > [data-record-role="player-dup"] { position: absolute; top: 100%; left: 0; min-height: 0; margin-top: 3px; white-space: nowrap; }
+.record-row:has([data-record-role="player-dup"]:not(:empty)) { padding-bottom: 32px; }
+@media (max-width: 760px), (max-width: 1050px) and (hover: none) and (pointer: coarse) {
+  .record-field > [data-record-role="player-dup"] { position: static; margin-top: 0; white-space: normal; }
+  .record-row:has([data-record-role="player-dup"]:not(:empty)) { padding-bottom: 10px; }
+}
 [data-theme="light"] .bb-interval.interval-unclear { color: #5e6b4f; }
 [data-theme="light"] .bb-interval.interval-few { color: #7a7566; }
 :root:lang(ja) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif; }
 :root:lang(ko) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+
+/* ---- pot-limit calculator ---- */
+.pot-limit-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 18px; align-items: start; }
+.pot-limit-inputs, .pot-limit-result, .pot-limit-examples, .pot-limit-notes { padding: 20px 24px; }
+.pot-limit-inputs h2, .pot-limit-examples h2, .pot-limit-notes h2 { margin: 0 0 14px; font-size: 18px; color: var(--gold); font-weight: 500; }
+.pot-limit-inputs h3 { margin: 20px 0 10px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.pot-limit-rows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.pot-limit-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 8px; }
+.pot-limit-row input { width: 100%; min-height: 44px; border: 1px solid #3a3328; border-radius: 8px; padding: 9px 12px; background: #1a1712; color: var(--ink); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; }
+.pot-limit-row input:hover { border-color: #8b7540; }
+.pot-limit-inputs input[aria-invalid="true"] { border-color: #c97d55; }
+.pot-limit-remove { width: 44px; padding: 0; font-size: 20px; color: var(--muted); }
+.pot-limit-inputs .theme-toggle, .pot-limit-result .theme-toggle { margin-left: 0; }
+.pot-limit-hint { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.pot-limit-own { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.pot-limit-result { position: sticky; top: 12px; border-color: #5d5438; background: radial-gradient(120% 90% at 25% 0, #1d4a35, #10291d 60%, #0c1f16); color: #f3efe2; }
+.pot-limit-kind { margin: 0; color: #d9cfa8; font-size: 15px; }
+.pot-limit-max { margin: 2px 0 6px; color: var(--gold); font: 700 clamp(52px, 8vw, 88px)/1 Georgia, "Times New Roman", serif; letter-spacing: -1px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow-wrap: normal; }
+.pot-limit-put { margin: 0; color: #e7e1cd; }
+.pot-limit-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); gap: 10px; margin: 18px 0; }
+.pot-limit-figures div { padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, .25); }
+.pot-limit-figures span { display: block; font-size: 13px; color: #cfc6a5; }
+.pot-limit-figures b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pot-limit-bar { display: flex; height: 26px; overflow: hidden; border-radius: 13px; background: rgba(0, 0, 0, .3); }
+.pot-limit-bar i { display: block; height: 100%; transition: width .3s ease; }
+.pot-limit-pot { background: #efe9da; }
+.pot-limit-others { background: #4f86c6; }
+.pot-limit-mine { background: #9a7fd1; }
+.pot-limit-call { background: #e8c76e; }
+.pot-limit-raise, .pot-limit-bet { background: #d4483b; }
+.pot-limit-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.pot-limit-legend li { display: flex; align-items: center; gap: 6px; }
+.pot-limit-legend b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pot-limit-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .45); }
+.pot-limit-steps { margin: 18px 0 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
+.pot-limit-warn { margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; background: #3a1f15; color: #f0b48c; font-size: 14px; }
+.pot-limit-warn:empty { display: none; }
+.pot-limit-result .theme-toggle { margin-top: 16px; }
+.pot-limit-examples, .pot-limit-notes { margin-top: 18px; }
+.pot-limit-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(14em, 1fr)); gap: 10px; }
+.pot-limit-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #1a1712; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pot-limit-preset:hover { border-color: var(--gold); }
+.pot-limit-preset small { color: var(--muted); font-size: 13px; }
+.pot-limit-notes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+.pot-limit-notes p { margin: 0 0 10px; color: var(--muted); }
+[data-theme="light"] .pot-limit-row input, [data-theme="light"] .pot-limit-preset { border-color: var(--line); background: var(--surface); }
+[data-theme="light"] .pot-limit-result { border-color: #b8c7b0; background: radial-gradient(120% 90% at 25% 0, #2d6b4c, #1d5238 60%, #174530); }
+[data-theme="light"] .pot-limit-result .pot-limit-max { color: #f1d488; }
+@media (max-width: 860px) {
+  .pot-limit-layout, .pot-limit-notes { grid-template-columns: minmax(0, 1fr); }
+  .pot-limit-result { position: static; order: -1; }
+}
+@media (max-width: 760px) {
+  .pot-limit-inputs, .pot-limit-result, .pot-limit-examples, .pot-limit-notes { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .pot-limit-bar i { transition: none; } }
 
 /* Mobile layout is independent of the preferred desktop zoom. */
 @media (max-width: 760px), (max-width: 1050px) and (hover: none) and (pointer: coarse) {

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0c120f">
+  <link id="site-icon" rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg" data-dark-icon="favicon.svg" data-light-icon="favicon-light.svg">
+  <script src="assets/i18n.2d28b30aa162f3c2.js"></script>
+  <script src="assets/theme.62b2fa7c1f1ead20.js"></script>
+  <meta name="description" content="PokerClub 牌局档案与单场明细。" data-l10n-attrs='{"content":"common-meta-archive"}'>
+  <title data-l10n-id="pot-limit-document-title">底池限注计算器 · PokerClub</title>
+  <link rel="stylesheet" href="assets/site.f507cec038a7ecaa.css">
+</head>
+<body class="pot-limit-page">
+<main>
+  <header><a class="brand-link" href="index.html" aria-label="PokerClub 首页" data-l10n-attrs='{"aria-label":"nav-home"}'><span class="brand">PokerClub</span><span class="label">NL HOLD’EM · CLUB RECORDS</span></a><nav aria-label="页面导航" data-l10n-attrs='{"aria-label":"nav-label"}'><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><a href="record.html" data-l10n-id='nav-record'>记分</a><a href="pot-limit.html" aria-current="page" data-l10n-id='nav-pot-limit'>底池限注</a></nav><span class="badge" data-l10n-id='common-local-badge'>本地牌局档案</span><span class="language-control"><span id="locale-current" aria-hidden="true">🇨🇳 简体中文</span><select id="locale-switch" data-l10n-attrs="{&quot;aria-label&quot;:&quot;language-select&quot;}" aria-label="选择页面语言"><option value="zh-CN">🇨🇳 简体中文</option><option value="zh-HK">🇭🇰 繁體中文（香港）</option><option value="zh-TW">🇹🇼 繁體中文（台灣）</option><option value="canto-HK">🇭🇰 廣東話（口語）</option><option value="en">🇬🇧 English</option><option value="en-SG">🇸🇬 Singlish</option><option value="ms">🇲🇾 Bahasa Melayu</option><option value="fr">🇫🇷 Français</option><option value="es">🇪🇸 Español</option><option value="ja">🇯🇵 日本語</option><option value="ko">🇰🇷 한국어</option></select></span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换到浅色模式" data-l10n-attrs='{"aria-label":"common-switch-light"}' data-l10n-id='common-theme-light'>☀ 浅色</button></header>
+  <div class="breadcrumbs"><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><span>/</span><span data-l10n-id="pot-limit-title">底池限注计算器</span></div>
+<section class="page-heading"><div class="label">POT-LIMIT BET SIZING</div><h1 data-l10n-id='pot-limit-title'>底池限注计算器</h1><p data-l10n-id='pot-limit-intro'>填上底池和这一街每个人面前的下注，马上算出你最多能下注或加注到多少。规则只有一句：先假装跟注，再加一个此时的底池。只在浏览器本地计算。</p></section>
+<div class="pot-limit-layout">
+  <form id="pot-limit-form" class="pot-limit-inputs panel" novalidate aria-labelledby="pot-limit-table-heading">
+    <h2 id="pot-limit-table-heading" data-l10n-id="pot-limit-table">牌桌情况</h2>
+    <div class="record-grid">
+      <label class="record-field"><span class="label" data-l10n-id="pot-limit-pot">之前的底池（含前注、死钱）</span><input id="pot-limit-pot" inputmode="decimal" autocomplete="off"></label>
+      <label class="record-field"><span class="label" data-l10n-id="pot-limit-big-blind">大盲（用于最小加注）</span><input id="pot-limit-bb" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <h3 data-l10n-id="pot-limit-bets">本街其他人面前的下注（总额，不是多加了多少）</h3>
+    <div id="pot-limit-rows" class="pot-limit-rows"></div>
+    <div class="record-actions"><button id="pot-limit-add" class="theme-toggle" type="button" data-l10n-id="pot-limit-add">添加一位玩家</button><button id="pot-limit-reset" class="theme-toggle" type="button" data-l10n-id="pot-limit-reset">清空</button></div>
+    <p class="pot-limit-hint" data-l10n-id="pot-limit-bets-hint">翻前把小盲、大盲、straddle 也当作下注填进来；弃牌玩家留在中间的筹码算进“之前的底池”。</p>
+    <div class="record-grid pot-limit-own">
+      <label class="record-field"><span class="label" data-l10n-id="pot-limit-mine">你本街已经放在面前的</span><input id="pot-limit-mine" inputmode="decimal" autocomplete="off"></label>
+      <label class="record-field"><span class="label" data-l10n-id="pot-limit-stack">你身后还剩的筹码（可空）</span><input id="pot-limit-stack" inputmode="decimal" autocomplete="off" placeholder="不限" data-l10n-attrs='{"placeholder":"pot-limit-stack-placeholder"}'></label>
+    </div>
+  </form>
+  <section class="pot-limit-result panel" aria-live="polite" aria-labelledby="pot-limit-kind">
+    <p id="pot-limit-kind" class="pot-limit-kind">最大加注到</p>
+    <div id="pot-limit-max" class="pot-limit-max">0</div>
+    <p id="pot-limit-put" class="pot-limit-put"></p>
+    <div class="pot-limit-figures">
+      <div><span id="pot-limit-min-label">最小加注到</span><b id="pot-limit-min">0</b></div>
+      <div><span data-l10n-id="pot-limit-call">你需要跟注</span><b id="pot-limit-call">0</b></div>
+      <div><span data-l10n-id="pot-limit-pot-after">下注后的底池</span><b id="pot-limit-after">0</b></div>
+    </div>
+    <div id="pot-limit-bar" class="pot-limit-bar" aria-hidden="true"></div>
+    <ul id="pot-limit-legend" class="pot-limit-legend"></ul>
+    <ol id="pot-limit-steps" class="pot-limit-steps"></ol>
+    <p id="pot-limit-warn" class="pot-limit-warn" role="status"></p>
+    <button id="pot-limit-copy" class="theme-toggle" type="button" data-l10n-id="pot-limit-copy">复制结果</button>
+  </section>
+</div>
+<section class="pot-limit-examples panel" aria-labelledby="pot-limit-presets-heading">
+  <h2 id="pot-limit-presets-heading" data-l10n-id="pot-limit-presets">常见局面（点一下填入，以 1/2 盲注为例）</h2>
+  <div id="pot-limit-presets" class="pot-limit-presets"></div>
+</section>
+<section class="pot-limit-notes panel">
+  <div><h2 data-l10n-id="pot-limit-why-title">为什么是“先跟再加”</h2><p data-l10n-id="pot-limit-why-rule">底池限注规定，加注的部分最多等于你跟注之后的底池。所以最大加注到 = 当前最高下注 +（中间的底池 + 本街所有人面前的下注 + 你的跟注额）。</p><p data-l10n-id="pot-limit-why-shortcut">只有一个人下注、你面前没有筹码时，可以用口诀：最大加注到 = 3 × 下注 + 下注前的底池。例如底池 20，对手下 10：3 × 10 + 20 = 50。</p></div>
+  <div><h2 data-l10n-id="pot-limit-traps-title">容易算错的地方</h2><p data-l10n-id="pot-limit-traps-blinds">翻前大盲算作一次下注：1/2 开池最多加到 7（跟 2，底池 5，再加 5）。你已经放在面前的筹码（比如小盲）照样算进底池，但“还需放入”要扣掉它。</p><p data-l10n-id="pot-limit-traps-min">最小加注按上一次加注的幅度算，至少一个大盲。不足额的全下不重新开放加注，这里按最高两档下注估算，遇到这种情况以荷官为准。</p></div>
+</section>
+<noscript><p class="pot-limit-hint" data-l10n-id="pot-limit-noscript">启用 JavaScript 后才能使用计算器。</p></noscript>
+<script src="assets/pot-limit.1bf4a643622a29b0.js"></script>
+
+  <footer><span data-l10n-id='common-footer'>PokerClub / 俱乐部牌局档案</span><a href="index.html" data-l10n-id='common-back-home'>← 返回总排行榜</a></footer>
+</main>
+<script src="assets/responsive.75871d82e2aa2cd1.js"></script>
+</body>
+</html>

@@ -33,4 +33,11 @@
     observer.observe(table, { subtree: true, childList: true, characterData: true,
       attributes: true, attributeFilter: ['hidden'] });
   }
+  // On a phone the header tabs scroll sideways: centre the current one.
+  const nav = root.document.querySelector('header nav');
+  const current = nav?.querySelector('[aria-current="page"]');
+  if (nav && current && nav.scrollWidth > nav.clientWidth) {
+    const offset = current.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
+    nav.scrollLeft = Math.max(0, offset - (nav.clientWidth - current.offsetWidth) / 2);
+  }
 })(globalThis);

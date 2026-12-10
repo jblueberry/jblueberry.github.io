@@ -772,6 +772,9 @@
 .record-row-calc { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .record-row-calc:empty { display: none; }
 .record-field input[readonly] { color: var(--gold); background: transparent; border-style: dashed; cursor: default; }
+.record-stepper { display: flex; gap: 6px; }
+.record-stepper input { flex: 1; min-width: 0; }
+.record-step { display: none; }
 .record-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; cursor: pointer; }
 .record-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--gold); cursor: pointer; }
 .record-check + .record-id-hint { margin-top: 0; }
@@ -1158,8 +1161,12 @@
   .record-error:empty { display: none; }
   /* Player: name and remove on top, then buy-ins, cash-out and PnL (and minutes when timed). */
   .record-rows { gap: 8px; }
-  .record-row { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "player player player remove" "buyins cashout pnl pnl"; gap: 6px 8px; padding: 10px; align-items: end; }
-  #record-form.record-timed .record-row { grid-template-areas: "player player player remove" "minutes buyins cashout pnl"; }
+  .record-row { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "player player player remove" "buyins buyins cashout pnl"; gap: 6px 8px; padding: 10px; align-items: end; }
+  #record-form.record-timed .record-row { grid-template-areas: "player player player remove" "buyins buyins minutes minutes" "cashout cashout pnl pnl"; }
+  /* Buy-ins: − and + either side of the count, so a rebuy is one tap. */
+  .record-step { display: inline-flex; flex: 0 0 40px; min-height: 42px; padding: 0; font-size: 20px; line-height: 1; }
+  .record-stepper { gap: 4px; }
+  .record-stepper input { text-align: center; padding-inline: 4px; }
   .record-player-field { grid-area: player; }
   .record-minutes-field { grid-area: minutes; }
   .record-buyins-field { grid-area: buyins; }

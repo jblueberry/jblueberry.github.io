@@ -97,7 +97,7 @@
   // session's currency units. Exact BigInt; null unless every input is a valid integer.
   function buyinPnl({ buyins, cashout, buyinBb, bigBlind }) {
     const int = (value, min) => (/^\d+$/.test(String(value).trim()) && BigInt(String(value).trim()) >= min ? BigInt(String(value).trim()) : null);
-    const count = int(buyins, 1n), left = int(cashout, 0n), size = int(buyinBb, 1n), blind = int(bigBlind, 1n);
+    const count = int(buyins, 0n), left = int(cashout, 0n), size = int(buyinBb, 1n), blind = int(bigBlind, 1n);
     if (count === null || left === null || size === null || blind === null) return null;
     const invested = count * size * blind;
     return { invested, pnl: left - invested };
@@ -144,8 +144,18 @@
   currencyInput.value = 'SGD';
 
   // --- row factory ---
+  // One more or one less buy-in, as a tap; typing still works. The buttons show on touch layouts.
+  function stepBuyins(input, delta) {
+    const current = /^\d+$/.test(input.value.trim()) ? Number(input.value.trim()) : null;
+    if (current === null && delta < 0) return;
+    input.value = String(Math.max(0, (current ?? 0) + delta));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   function numberField(role, key, value, min) {
-    const field = document.createElement('label');
+    const stepper = role === 'buyins';
+    // A <label> would label its first button, not the input, so steppers use a div.
+    const field = document.createElement(stepper ? 'div' : 'label');
     field.className = `record-field record-${role}-field`;
     field.innerHTML = `<span class="label" data-l10n-id="${key}">${t(key)}</span>`;
     const input = document.createElement('input');
@@ -155,11 +165,30 @@
     input.inputMode = 'numeric';
     input.dataset.recordRole = role;
     input.value = value;
-    field.append(input);
+    if (!stepper) {
+      field.append(input);
+      return field;
+    }
+    input.setAttribute('aria-label', t(key));
+    input.setAttribute('data-l10n-attrs', JSON.stringify({ 'aria-label': key }));
+    const button = (text, label, delta) => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = 'theme-toggle record-step';
+      element.textContent = text;
+      element.setAttribute('aria-label', t(label));
+      element.setAttribute('data-l10n-attrs', JSON.stringify({ 'aria-label': label }));
+      element.addEventListener('click', () => stepBuyins(input, delta));
+      return element;
+    };
+    const group = document.createElement('div');
+    group.className = 'record-stepper';
+    group.append(button('−', 'record-buyins-less', -1), input, button('+', 'record-buyins-more', 1));
+    field.append(group);
     return field;
   }
 
-  function createRow(player = '', minutes = '', buyins = '', cashout = '') {
+  function createRow(player = '', minutes = '', buyins = '0', cashout = '') {
     const row = document.createElement('div');
     row.className = 'record-row panel';
 
@@ -246,7 +275,7 @@
     row.append(
       playerField,
       minField,
-      numberField('buyins', 'record-buyins', buyins, '1'),
+      numberField('buyins', 'record-buyins', buyins, '0'),
       numberField('cashout', 'record-cashout', cashout, '0'),
       pnlField,
       removeBtn,
@@ -363,7 +392,7 @@
       if (timeInput.checked && (!isIntString(minutesRaw) || Number(minutesRaw) <= 0)) errs.push(t('record-error-minutes'));
       const buyinsRaw = row.querySelector('[data-record-role="buyins"]').value.trim();
       const cashoutRaw = row.querySelector('[data-record-role="cashout"]').value.trim();
-      if (!isIntString(buyinsRaw) || Number(buyinsRaw) <= 0) errs.push(t('record-error-buyins'));
+      if (!isIntString(buyinsRaw) || Number(buyinsRaw) < 0) errs.push(t('record-error-buyins'));
       if (!isIntString(cashoutRaw) || Number(cashoutRaw) < 0) errs.push(t('record-error-cashout'));
       // A missing buy-in size or big blind is reported once, on the session fields.
       const computed = buyinPnl({ buyins: buyinsRaw, cashout: cashoutRaw, buyinBb: buyinInput.value, bigBlind: bbInput.value });

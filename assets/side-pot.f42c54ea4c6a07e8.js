@@ -1,4 +1,4 @@
-// Side pots for multi-way all-ins, with one or two boards.
+// Side pots for multi-way all-ins, on one board or run several times.
 // Amounts are exact hundredths (BigInt), so every pot adds back to what was put in.
 
 ((root) => {
@@ -6,6 +6,7 @@
 
   const SCALE = 100n;
   const STORAGE_KEY = 'poker-stats-side-pot';
+  const MAX_BOARDS = 9;
 
   /** '' → 0n; a non-negative number with at most two decimals → hundredths; otherwise null. */
   function parseChips(text) {
@@ -46,11 +47,12 @@
   }
 
   /**
-   * players: [{ put, folded, ranks: [rank on board 1, rank on board 2] }] in seat
+   * players: [{ put, folded, ranks: [rank on board 1, board 2, …] }] in seat
    * order from the first seat left of the button. put is the player's total for
    * the hand (blinds and antes included); a rank is 1 for the best hand on that
    * board, equal ranks tie, and null means not entered yet.
-   * boards: 1 or 2. unit: the smallest chip, in hundredths, for odd chips.
+   * boards: how many times the board is run, 1 or more. unit: the smallest
+   * chip, in hundredths, for odd chips.
    * carried: a pot already in the middle from earlier streets; then put is only
    * this street's chips. Everyone still in paid into it, so it joins the main pot.
    */
@@ -106,13 +108,13 @@
         won[pot.eligible[0]] += pot.amount;
         return { ...pot, kind, boards: [{ board: 0, amount: pot.amount, winners: pot.eligible, shares: [{ player: pot.eligible[0], amount: pot.amount }] }] };
       }
-      // Two boards halve the pot; an odd chip goes to the first board.
-      const second = boards === 2 ? ((pot.amount / 2n) / unit) * unit : 0n;
-      const halves = boards === 2 ? [pot.amount - second, second] : [pot.amount];
+      // Several boards share the pot equally; odd chips go one unit at a time
+      // from the first board on (with two boards: the odd chip to board 1).
+      const parts = divide(pot.amount, Array.from({ length: boards }, (_, board) => board), unit).map(part => part.amount);
       return {
         ...pot,
         kind,
-        boards: halves.map((amount, board) => {
+        boards: parts.map((amount, board) => {
           const ranked = pot.eligible.filter(i => Number.isInteger(players[i].ranks?.[board]));
           pot.eligible.filter(i => !ranked.includes(i)).forEach(i => missing.add(`${i}:${board}`));
           if (ranked.length < pot.eligible.length) return { board, amount, winners: [], shares: [] };
@@ -144,9 +146,11 @@
     { id: 'double', boards: 2, players: [['A', '200', false, 1, 2], ['B', '200', false, 2, 1]] },
     { id: 'carried', boards: 1, pot: '120', players: [['A', '60', false, 1], ['B', '150', false, 2], ['C', '150', false, 3]] },
     { id: 'double-side', boards: 2, players: [['A', '100', false, 1, 3], ['B', '300', false, 2, 1], ['C', '300', false, 3, 2]] },
+
+    { id: 'three-boards', boards: 3, players: [['A', '200', false, 1, 2, 2], ['B', '200', false, 2, 1, 1], ['C', '100', false, 3, 3, 1]] },
   ];
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { parseChips, chipsText, divide, sidePots, PRESETS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { parseChips, chipsText, divide, sidePots, PRESETS, MAX_BOARDS };
   if (!root.document) return;
 
   const doc = root.document;
@@ -157,7 +161,7 @@
   const form = $('side-pot-form');
   if (!form) return;
 
-  const blank = () => ({ name: '', put: '', folded: false, ranks: ['', ''] });
+  const blank = () => ({ name: '', put: '', folded: false, ranks: [] });
   function fresh() {
     return { boards: 1, unit: '1', pot: '', players: [0, 1, 2].map(blank) };
   }
@@ -167,12 +171,12 @@
       const text = value => (typeof value === 'string' ? value : '');
       if (!saved || !Array.isArray(saved.players)) return fresh();
       return {
-        boards: saved.boards === 2 ? 2 : 1,
+        boards: Number.isInteger(saved.boards) && saved.boards >= 1 && saved.boards <= MAX_BOARDS ? saved.boards : 1,
         unit: text(saved.unit) || '1',
         pot: text(saved.pot),
         players: saved.players.filter(p => p && typeof p === 'object').slice(0, 10).map(p => ({
           name: text(p.name), put: text(p.put), folded: p.folded === true,
-          ranks: [text(p.ranks?.[0]), text(p.ranks?.[1])],
+          ranks: Array.isArray(p.ranks) ? p.ranks.slice(0, MAX_BOARDS).map(text) : [],
         })),
       };
     } catch { return fresh(); }
@@ -195,8 +199,8 @@
 
   function renderRows() {
     rows.replaceChildren();
-    form.classList.toggle('side-pot-double', state.boards === 2);
-    $('side-pot-double').checked = state.boards === 2;
+    form.classList.toggle('side-pot-many', state.boards >= 3);
+    $('side-pot-boards').value = String(state.boards);
     $('side-pot-unit').value = state.unit;
     $('side-pot-pot').value = state.pot;
     const street = state.pot.trim() !== '';
@@ -232,7 +236,9 @@
       foldText.textContent = t('side-pot-folded');
       fold.append(box, foldText);
 
-      const ranks = [0, 1].slice(0, state.boards).map(board => {
+      const ranks = doc.createElement('div');
+      ranks.className = 'side-pot-ranks';
+      ranks.append(...Array.from({ length: state.boards }, (_, board) => {
         const select = doc.createElement('select');
         select.dataset.row = index;
         select.dataset.key = 'rank';
@@ -248,9 +254,11 @@
           option.textContent = String(rank);
           select.append(option);
         }
-        select.value = player.folded ? '' : player.ranks[board];
-        return field('side-pot-rank', state.boards === 2 ? `side-pot-rank-board-${board + 1}` : 'side-pot-rank', select);
-      });
+        select.value = player.folded ? '' : player.ranks[board] ?? '';
+        const label = field('side-pot-rank', 'side-pot-rank', select);
+        if (state.boards > 1) label.firstChild.textContent = t('side-pot-rank-board', { board: board + 1 });
+        return label;
+      }));
 
       const remove = doc.createElement('button');
       remove.type = 'button';
@@ -260,7 +268,7 @@
       remove.disabled = state.players.length <= 2;
       remove.setAttribute('aria-label', t('side-pot-remove', { name: nameOf(index) }));
 
-      row.append(field('side-pot-name', 'side-pot-name', name), field('side-pot-put', street ? 'side-pot-put-street' : 'side-pot-put', put), ...ranks, fold, remove);
+      row.append(field('side-pot-name', 'side-pot-name', name), field('side-pot-put', street ? 'side-pot-put-street' : 'side-pot-put', put), ranks, fold, remove);
       rows.append(row);
     });
     $('side-pot-add').disabled = state.players.length >= 10;
@@ -284,7 +292,7 @@
       return {
         put: put ?? 0n,
         folded: player.folded,
-        ranks: player.ranks.map(rank => (rank === '' ? null : Number(rank))),
+        ranks: Array.from({ length: state.boards }, (_, board) => (player.ranks[board] ? Number(player.ranks[board]) : null)),
       };
     });
     const carried = parseChips(state.pot);
@@ -328,8 +336,8 @@
           const text = board.winners.length
             ? board.shares.map(share => t('side-pot-share', { name: nameOf(share.player), amount: show(share.amount) })).join(t('side-pot-sep'))
             : t('side-pot-need-ranks');
-          line.textContent = state.boards === 2
-            ? t(`side-pot-board-${board.board + 1}-result`, { amount: show(board.amount), result: text })
+          line.textContent = state.boards > 1
+            ? t('side-pot-board-result', { board: board.board + 1, amount: show(board.amount), result: text })
             : text;
           if (!board.winners.length) line.classList.add('side-pot-pending');
           card.append(line);
@@ -390,8 +398,8 @@
           label.textContent = t(street ? 'side-pot-put' : 'side-pot-put-street');
         }
       }
-    } else if (target.id === 'side-pot-double') {
-      state.boards = target.checked ? 2 : 1;
+    } else if (target.id === 'side-pot-boards') {
+      state.boards = Number(target.value);
       renderRows();
     } else if (target.dataset.row !== undefined) {
       const player = state.players[Number(target.dataset.row)];
@@ -421,8 +429,8 @@
         boards: preset.boards,
         unit: '1',
         pot: preset.pot || '',
-        players: preset.players.map(([name, put, folded, first = '', second = '']) => ({
-          name, put, folded, ranks: [String(first), String(second)],
+        players: preset.players.map(([name, put, folded, ...ranks]) => ({
+          name, put, folded, ranks: ranks.map(String),
         })),
       };
     } else if (target.id === 'side-pot-add') {

@@ -6,17 +6,17 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0c120f">
   <link id="site-icon" rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg" data-dark-icon="favicon.svg" data-light-icon="favicon-light.svg">
-  <script src="assets/i18n.d879d8a6d1067a00.js"></script>
+  <script src="assets/i18n.ca7fd00357263130.js"></script>
   <script src="assets/theme.62b2fa7c1f1ead20.js"></script>
   <meta name="description" content="PokerClub 牌局档案与单场明细。" data-l10n-attrs='{"content":"common-meta-archive"}'>
   <title data-l10n-id="side-pot-document-title">分池计算器 · PokerClub</title>
-  <link rel="stylesheet" href="assets/site.d70b990b6df12ca3.css">
+  <link rel="stylesheet" href="assets/site.f1125aec1b834fb9.css">
 </head>
 <body class="side-pot-page">
 <main>
   <header><a class="brand-link" href="index.html" aria-label="PokerClub 首页" data-l10n-attrs='{"aria-label":"nav-home"}'><span class="brand">PokerClub</span><span class="label">NL HOLD’EM · CLUB RECORDS</span></a><nav aria-label="页面导航" data-l10n-attrs='{"aria-label":"nav-label"}'><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><a href="record.html" data-l10n-id='nav-record'>记分</a><a href="pot-limit.html" data-l10n-id='nav-pot-limit'>底池限注</a><a href="side-pot.html" aria-current="page" data-l10n-id='nav-side-pot'>分池</a></nav><span class="badge" data-l10n-id='common-local-badge'>本地牌局档案</span><span class="language-control"><span id="locale-current" aria-hidden="true">🇨🇳 简体中文</span><select id="locale-switch" data-l10n-attrs="{&quot;aria-label&quot;:&quot;language-select&quot;}" aria-label="选择页面语言"><option value="zh-CN">🇨🇳 简体中文</option><option value="zh-HK">🇭🇰 繁體中文（香港）</option><option value="zh-TW">🇹🇼 繁體中文（台灣）</option><option value="canto-HK">🇭🇰 廣東話（口語）</option><option value="en">🇬🇧 English</option><option value="en-SG">🇸🇬 Singlish</option><option value="ms">🇲🇾 Bahasa Melayu</option><option value="fr">🇫🇷 Français</option><option value="es">🇪🇸 Español</option><option value="ja">🇯🇵 日本語</option><option value="ko">🇰🇷 한국어</option></select></span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换到浅色模式" data-l10n-attrs='{"aria-label":"common-switch-light"}' data-l10n-id='common-theme-light'>☀ 浅色</button></header>
   <div class="breadcrumbs"><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><span>/</span><span data-l10n-id="side-pot-title">分池计算器</span></div>
-<section class="page-heading"><div class="label">SIDE POTS · ALL-IN SPLITS</div><h1 data-l10n-id='side-pot-title'>分池计算器</h1><p data-l10n-id='side-pot-intro'>多人全下时，填上每人这一手总共投入了多少、谁弃牌了、牌力名次，马上算出主池、各个边池和每人该拿多少。支持双牌面（double board）。只在浏览器本地计算。</p></section>
+<section class="page-heading"><div class="label">SIDE POTS · ALL-IN SPLITS</div><h1 data-l10n-id='side-pot-title'>分池计算器</h1><p data-l10n-id='side-pot-intro'>多人全下时，填上每人投入了多少、谁弃牌了、牌力名次，马上算出主池、各个边池和每人该拿多少。支持发多次牌面（double board、run it N times）。只在浏览器本地计算。</p></section>
 <div class="side-pot-layout">
   <form id="side-pot-form" class="side-pot-inputs panel" novalidate aria-labelledby="side-pot-table-heading">
     <h2 id="side-pot-table-heading" data-l10n-id="side-pot-table">这一手的玩家</h2>
@@ -28,7 +28,7 @@
     <div id="side-pot-rows" class="side-pot-rows"></div>
     <div class="record-actions"><button id="side-pot-add" class="theme-toggle" type="button" data-l10n-id="side-pot-add">添加玩家</button><button id="side-pot-reset" class="theme-toggle" type="button" data-l10n-id="side-pot-reset">清空</button></div>
     <div class="side-pot-options">
-      <label class="record-check"><input id="side-pot-double" type="checkbox"><span data-l10n-id="side-pot-double">双牌面（double board）</span></label>
+      <label class="record-field side-pot-boards"><span class="label" data-l10n-id="side-pot-boards">牌面数（发几次）</span><select id="side-pot-boards"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select></label>
       <label class="record-field side-pot-unit"><span class="label" data-l10n-id="side-pot-unit">最小筹码（零头单位）</span><input id="side-pot-unit" inputmode="decimal" autocomplete="off"></label>
     </div>
   </form>
@@ -48,11 +48,11 @@
   <summary data-l10n-id="side-pot-notes">规则说明</summary>
   <div class="pot-limit-notes-body">
   <div><h2 data-l10n-id="side-pot-how-title">池是怎么切的</h2><p data-l10n-id="side-pot-how-layers">按没弃牌玩家的投入额从小到大分层：每一层里，所有人（包括已弃牌的）在这一层投入的钱合成一个池，只有投入到这一层的未弃牌玩家可以争夺。最下面一层是主池，往上依次是边池。</p><p data-l10n-id="side-pot-how-dead">弃牌玩家的筹码是死钱，留在它到达的那些池里，但他们不能赢。某一层只有一个人投入、没人跟到的部分直接退回给他。</p><p data-l10n-id="side-pot-how-pot">之前几街留下的底池，所有还没弃牌的玩家都出过份，所以整个并入主池；这时每人只填这一街的投入，净输赢也只算这一街。</p></div>
-  <div><h2 data-l10n-id="side-pot-split-title">平分与双牌面</h2><p data-l10n-id="side-pot-split-double">双牌面时，每个有人争夺的池先对半分给两块牌面，分不匀的零头给第一块；每块牌面在可争夺的玩家里按名次各自决出赢家。</p><p data-l10n-id="side-pot-split-odd">平手时平分，分不匀的零头按“最小筹码”一个一个按座位顺序给，从庄家左手第一位开始。</p></div>
+  <div><h2 data-l10n-id="side-pot-split-title">平分与多块牌面</h2><p data-l10n-id="side-pot-split-double">发多块牌面时，每个有人争夺的池先平均分给各块牌面，分不匀的零头从第一块开始一块给一个（两块时零头归第一块）；每块牌面在可争夺的玩家里按名次各自决出赢家。</p><p data-l10n-id="side-pot-split-odd">平手时平分，分不匀的零头按“最小筹码”一个一个按座位顺序给，从庄家左手第一位开始。</p></div>
   </div>
 </details>
 <noscript><p class="pot-limit-hint" data-l10n-id="side-pot-noscript">启用 JavaScript 后才能使用计算器。</p></noscript>
-<script src="assets/side-pot.b997d09198f0e078.js"></script>
+<script src="assets/side-pot.f42c54ea4c6a07e8.js"></script>
 
   <footer><span data-l10n-id='common-footer'>PokerClub / 俱乐部牌局档案</span><a href="index.html" data-l10n-id='common-back-home'>← 返回总排行榜</a></footer>
 </main>

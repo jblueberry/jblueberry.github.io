@@ -60,6 +60,7 @@
     .metrics { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 0 42px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
     .metric { position: relative; padding: 23px 28px; border-right: 1px solid var(--line); }
     .metric:last-child { border-right: 0; }
+    .metrics-four { grid-template-columns: repeat(4, 1fr); }
     .metric .label { font-size: 12px; letter-spacing: 1px; }
     .metric .value { margin-top: 12px; font-size: 38px; line-height: 1.3; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
     .metric:first-child .value { color: var(--gold); }
@@ -180,6 +181,8 @@
       .metric:nth-child(2) { border-right: 0; }
       .metric:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
       .metric:last-child { grid-column: 1 / -1; }
+      .metrics-four { grid-template-columns: repeat(2, 1fr); }
+      .metrics-four .metric:last-child { grid-column: auto; }
       .metric .label { font-size: 11px; letter-spacing: .5px; }
       .metric .value { font-size: 30px; }
       .metric .caption { font-size: 13px; }
@@ -295,6 +298,9 @@
 .profile-metric .label { font-size: 12px; letter-spacing: .3px; }
 .profile-value { display: block; margin: 12px 0 8px; font-size: clamp(20px, 2.1vw, 30px); font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .profile-caption { color: var(--muted); font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+.profile-traits-section[hidden] { display: none; }
+.profile-trait .profile-value { margin-bottom: 6px; }
+.trait-tag { display: inline-block; margin: 0 0 8px; padding: 2px 10px; border: 1px solid var(--gold); border-radius: 999px; color: var(--gold); font-size: 13px; line-height: 1.6; }
 .profile-chart-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 28px 0; }
 .profile-chart-heading h3, .profile-history-heading { margin: 0; font-size: 18px; font-weight: 500; }
 .profile-chart-heading > span { color: var(--gold); font-size: 14px; }
@@ -607,6 +613,18 @@
 .heatmap-game { display: block; max-width: 100%; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .heatmap-game:hover { border-color: var(--gold); }
 .heatmap-method { margin: 0; padding: 0 28px 22px; color: var(--muted); font-size: 12px; line-height: 1.9; }
+.activity { margin-top: 28px; }
+.activity-plot { padding: 22px 28px 8px; }
+.activity-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.activity-bar { fill: var(--gold); opacity: .72; transition: opacity .15s; }
+.activity-chart a:hover .activity-bar, .activity-chart a:focus-visible .activity-bar { opacity: 1; }
+.activity-axis { stroke: var(--line); }
+.activity-mean { stroke: var(--muted); stroke-dasharray: 6 5; }
+.activity-tick, .activity-mean-label { fill: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.activity-mean-label { paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.activity-hottest { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.activity-hottest:hover { color: var(--gold); }
+@media (max-width: 760px) { .activity-plot { padding: 16px 12px 4px; } .activity-tick, .activity-mean-label { font-size: 22px; } }
 [data-theme="light"] .heatmap { --heat-empty: #eaf0e8; --heat-even: #d6c697; --heat-gain-1: #c4e2cc; --heat-gain-2: #8ac59b; --heat-gain-3: #4d9b6d; --heat-gain-4: #196b47; --heat-loss-1: #f0d2c9; --heat-loss-2: #dfa494; --heat-loss-3: #c57463; --heat-loss-4: #9e463b; }
 @media (max-width: 760px) {
   .heatmap-heading { padding: 22px 18px; }
@@ -952,6 +970,8 @@
   .metric:nth-child(-n+2) { border-bottom: 0; }
   .metric:nth-child(2) { border-right: 1px solid var(--line); }
   .metric:last-child { grid-column: auto; }
+  .metrics-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .metrics-four .metric:nth-child(3) { border-right: 1px solid var(--line); }
   .metric .label { font-size: 9.5px; letter-spacing: .4px; }
   .metric .value { margin-top: 2px; font-size: 22px; }
   .metric .caption { display: none; }
@@ -1019,14 +1039,14 @@
   #stats-table.mobile-cards:not(.bb-only) td:nth-child(6),
   .rankflow-table.mobile-cards td:nth-child(4),
   .curve-table.mobile-cards td:nth-child(3),
-  .session-detail .mobile-cards td:nth-child(3),
+  .session-detail .mobile-cards td:nth-child(5),
   .profile-history.mobile-cards td:nth-child(3),
   .archive-table.mobile-cards td:last-child { order: 1; margin-inline-start: auto; font-size: 16px; font-weight: 600; letter-spacing: -.2px; }
   #stats-table.mobile-cards.bb-only td:nth-child(5)::before,
   #stats-table.mobile-cards:not(.bb-only) td:nth-child(6)::before,
   .rankflow-table.mobile-cards td:nth-child(4)::before,
   .curve-table.mobile-cards td:nth-child(3)::before,
-  .session-detail .mobile-cards td:nth-child(3)::before,
+  .session-detail .mobile-cards td:nth-child(5)::before,
   .profile-history.mobile-cards td:nth-child(3)::before,
   .archive-table.mobile-cards td:last-child::before { display: none; }
   /* Rank badge sits before the name, never on top of it. */

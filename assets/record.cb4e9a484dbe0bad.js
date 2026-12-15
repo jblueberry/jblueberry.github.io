@@ -111,6 +111,7 @@
   const msg = (id, args) => (args ? { id, args } : { id });
   const positive = (s) => /^\d+$/.test(s) && Number(s) > 0;
   const atLeastZero = (s) => /^\d+$/.test(s);
+  const MAX_BUYINS = 4294967295n;
 
   function checkSheet(sheet) {
     const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -135,9 +136,9 @@
     if (!positive(sb)) meta.small_blind = msg('record-error-blind-positive');
     else if (!positive(bb)) meta.big_blind = msg('record-error-blind-positive');
     else if (Number(sb) > Number(bb)) meta.big_blind = msg('record-error-blind-order');
-    // PnL comes from buy-ins, so their size is required; it never reaches the JSON.
+    // PnL comes from buy-ins, so their size is required; it goes into the JSON as buyin_bb.
     const buyinBb = text(sheet.buyinBb);
-    if (!positive(buyinBb)) meta.buyin_bb = msg('record-error-buyin-bb');
+    if (!positive(buyinBb) || BigInt(buyinBb) > BigInt(Number.MAX_SAFE_INTEGER)) meta.buyin_bb = msg('record-error-buyin-bb');
 
     const seen = new Set();
     const limit = BigInt(Number.MAX_SAFE_INTEGER);
@@ -155,7 +156,8 @@
       // A typed repeat is flagged beside the name as it is typed, not in the row's message.
       if (duplicate && !freePlayers) errors.push(msg('record-error-player-dup'));
       if (timed && !positive(minutes)) errors.push(msg('record-error-minutes'));
-      if (!atLeastZero(buyins)) errors.push(msg('record-error-buyins'));
+      // The record keeps each count as a 32-bit unsigned integer.
+      if (!atLeastZero(buyins) || BigInt(buyins) > MAX_BUYINS) errors.push(msg('record-error-buyins'));
       if (!atLeastZero(cashout)) errors.push(msg('record-error-cashout'));
       // A missing buy-in size or big blind is reported once, on the session fields.
       const computed = buyinPnl({ buyins, cashout, buyinBb, bigBlind: bb });
@@ -164,6 +166,7 @@
       if (!errors.length && !duplicate && computed) {
         result = { player };
         if (timed) result.played_minutes = Number(minutes);
+        result.buyins = Number(buyins);
         result.pnl = Number(computed.pnl);
       }
       return { errors, duplicate, result };
@@ -177,7 +180,7 @@
     let net = 0;
     if (ready) {
       const weekday = day.toLocaleDateString('en', { weekday: 'long' }).toLowerCase();
-      session = { schema_version: 1, id: `${date}-${weekday}`, date, currency, small_blind: Number(sb), big_blind: Number(bb), results };
+      session = { schema_version: 1, id: `${date}-${weekday}`, date, currency, small_blind: Number(sb), big_blind: Number(bb), buyin_bb: Number(buyinBb), results };
       net = results.reduce((sum, result) => sum + result.pnl, 0);
     }
     return { meta, rows, results, rowsOk, timed, ready, session, net };

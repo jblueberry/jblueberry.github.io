@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0c120f">
+  <link id="site-icon" rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg" data-dark-icon="favicon.svg" data-light-icon="favicon-light.svg">
+  <script src="assets/i18n.6e6ee46cc16f922c.js"></script>
+  <script src="assets/theme.62b2fa7c1f1ead20.js"></script>
+  <meta name="description" content="PokerClub 牌局档案与单场明细。" data-l10n-attrs='{"content":"common-meta-archive"}'>
+  <title data-l10n-id="seat-draw-document-title">抽座位 · PokerClub</title>
+  <link rel="stylesheet" href="assets/site.356d1a0d59f738b7.css">
+</head>
+<body class="seat-draw-page">
+<main>
+  <header><a class="brand-link" href="index.html" aria-label="PokerClub 首页" data-l10n-attrs='{"aria-label":"nav-home"}'><span class="brand">PokerClub</span><span class="label">NL HOLD’EM · CLUB RECORDS</span></a><nav aria-label="页面导航" data-l10n-attrs='{"aria-label":"nav-label"}'><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><a href="record.html" data-l10n-id='nav-record'>记分</a><a href="pot-limit.html" data-l10n-id='nav-pot-limit'>底池限注</a><a href="side-pot.html" data-l10n-id='nav-side-pot'>分池</a><a href="seat-draw.html" aria-current="page" data-l10n-id='nav-seat-draw'>抽座位</a></nav><span class="badge" data-l10n-id='common-local-badge'>本地牌局档案</span><span class="language-control"><span id="locale-current" aria-hidden="true">🇨🇳 简体中文</span><select id="locale-switch" data-l10n-attrs="{&quot;aria-label&quot;:&quot;language-select&quot;}" aria-label="选择页面语言"><option value="zh-CN">🇨🇳 简体中文</option><option value="zh-HK">🇭🇰 繁體中文（香港）</option><option value="zh-TW">🇹🇼 繁體中文（台灣）</option><option value="canto-HK">🇭🇰 廣東話（口語）</option><option value="en">🇬🇧 English</option><option value="en-SG">🇸🇬 Singlish</option><option value="ms">🇲🇾 Bahasa Melayu</option><option value="fr">🇫🇷 Français</option><option value="es">🇪🇸 Español</option><option value="ja">🇯🇵 日本語</option><option value="ko">🇰🇷 한국어</option></select></span><button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换到浅色模式" data-l10n-attrs='{"aria-label":"common-switch-light"}' data-l10n-id='common-theme-light'>☀ 浅色</button></header>
+  <div class="breadcrumbs"><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><span>/</span><span data-l10n-id="seat-draw-title">抽座位</span></div>
+<section class="page-heading"><div class="label">SEAT DRAW · RANDOM SEATING</div><h1 data-l10n-id='seat-draw-title'>抽座位</h1><p data-l10n-id='seat-draw-intro'>选好这桌有几个座位，填上来打牌的人，一键随机分好座位，还可以顺便抽出庄位。每种坐法的机会完全相等，只在浏览器本地抽取。</p></section>
+<div class="seat-draw-layout">
+  <form id="seat-draw-form" class="seat-draw-inputs panel" novalidate aria-labelledby="seat-draw-setup-heading">
+    <h2 id="seat-draw-setup-heading" data-l10n-id="seat-draw-setup">这一桌</h2>
+    <label class="record-field"><span class="label" data-l10n-id="seat-draw-seats">座位数</span><select id="seat-draw-seats"></select></label>
+    <label class="record-field seat-draw-names-field"><span class="label" data-l10n-id="seat-draw-names">玩家（一行一个）</span><textarea id="seat-draw-names" rows="9" autocomplete="off" spellcheck="false"></textarea></label>
+    <p class="pot-limit-hint" data-l10n-id="seat-draw-names-hint">名字前后的空格和大小写不影响重名判断。</p>
+    <p class="seat-draw-count"><span id="seat-draw-count"></span></p>
+    <p id="seat-draw-error" class="record-error" role="status"></p>
+    <label class="seat-draw-check"><input id="seat-draw-button" type="checkbox"><span data-l10n-id="seat-draw-button">同时抽庄位</span></label>
+    <div class="record-actions"><button id="seat-draw-draw" class="seat-draw-go" type="submit">抽座位</button><button id="seat-draw-reset" class="theme-toggle" type="button">清空名单</button></div>
+  </form>
+  <section class="seat-draw-result panel" aria-live="polite" aria-labelledby="seat-draw-result-heading">
+    <h2 id="seat-draw-result-heading" class="pot-limit-kind" data-l10n-id="seat-draw-result">座位表</h2>
+    <div class="seat-draw-felt"><ol id="seat-draw-table" class="seat-draw-table is-empty"></ol></div>
+    <p id="seat-draw-status" class="seat-draw-status" role="status"></p>
+    <ol id="seat-draw-list" class="seat-draw-list"></ol>
+    <button id="seat-draw-copy" class="theme-toggle" type="button" hidden>复制座位表</button>
+  </section>
+</div>
+<details id="seat-draw-notes" class="pot-limit-notes panel">
+  <summary data-l10n-id="seat-draw-notes">怎么抽的</summary>
+  <div class="pot-limit-notes-body">
+  <div><h2 data-l10n-id="seat-draw-how-title">公平随机</h2><p data-l10n-id="seat-draw-how-random">用浏览器的加密随机数（crypto.getRandomValues）打乱座位，并丢弃会造成偏差的取值，所以每种坐法、每个庄位的机会都完全相等。结果只保存在本机浏览器。</p></div>
+  <div><h2 data-l10n-id="seat-draw-layout-title">座位顺序</h2><p data-l10n-id="seat-draw-how-seats">荷官在最上方，1 号位在荷官左手边，按顺时针往下数。人比座位少时，空位也是随机的。</p></div>
+  </div>
+</details>
+<noscript><p class="pot-limit-hint" data-l10n-id="seat-draw-noscript">启用 JavaScript 后才能抽座位。</p></noscript>
+<script src="assets/seat-draw.b8331a5db3b3608b.js"></script>
+
+  <footer><span data-l10n-id='common-footer'>PokerClub / 俱乐部牌局档案</span><a href="index.html" data-l10n-id='common-back-home'>← 返回总排行榜</a></footer>
+</main>
+<script src="assets/responsive.f2e750a18178fbf0.js"></script>
+</body>
+</html>

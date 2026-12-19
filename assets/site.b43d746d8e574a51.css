@@ -751,8 +751,8 @@
 
 /* ---- record page ---- */
 .record-page { display: flex; flex-direction: column; gap: 18px; }
-.record-meta, .record-players, .record-settlement, .record-preview { padding: 20px 24px; }
-.record-meta h2, .record-players h2, .record-settlement h2, .record-preview h2 { margin: 0 0 14px; font-size: 18px; color: var(--gold); font-weight: 500; }
+.record-meta, .record-players, .record-settlement, .record-card, .record-preview { padding: 20px 24px; }
+.record-meta h2, .record-players h2, .record-settlement h2, .record-card h2, .record-preview h2 { margin: 0 0 14px; font-size: 18px; color: var(--gold); font-weight: 500; }
 .record-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 18px; }
 .record-field { display: flex; flex-direction: column; gap: 5px; }
 .record-field .label { font-size: 12px; letter-spacing: 1px; }
@@ -779,13 +779,17 @@
 .record-status-error { color: #e8826e; }
 
 @media (max-width: 760px) {
-  .record-meta, .record-players, .record-settlement, .record-preview { padding: 16px; }
+  .record-meta, .record-players, .record-settlement, .record-card, .record-preview { padding: 16px; }
   .record-row { grid-template-columns: 1fr; align-items: stretch; }
   .record-row-remove { width: 100%; }
 }
 .record-status-warn { color: #d4a24a; }
 .record-settlement-list { margin: 10px 0 0; padding-left: 1.6em; display: flex; flex-direction: column; gap: 6px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .record-settlement-list:empty { display: none; }
+.record-card-preview { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 14px; }
+.record-card-preview[hidden] { display: none; }
+.record-card-preview img { display: block; width: 100%; max-width: 480px; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.record-card-preview a.theme-toggle { text-decoration: none; }
 /* Buy-ins: the calculation behind an auto-filled PnL, under its row. */
 .record-row-calc { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .record-row-calc:empty { display: none; }
@@ -1259,7 +1263,7 @@
   #record-form .section-heading { margin-bottom: 10px; }
   #record-form .section-heading p, .record-id-hint, .record-row-calc { display: none; }
   #record-form h2 { font-size: 17px; }
-  .record-meta h2, .record-players h2, .record-settlement h2, .record-preview h2 { margin-bottom: 10px; }
+  .record-meta h2, .record-players h2, .record-settlement h2, .record-card h2, .record-preview h2 { margin-bottom: 10px; }
   .record-grid { gap: 8px; }
   .record-field { gap: 3px; }
   .record-field .label { font-size: 11px; letter-spacing: .3px; line-height: 1.3; }

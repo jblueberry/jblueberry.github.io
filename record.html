@@ -6,11 +6,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0c120f">
   <link id="site-icon" rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg" data-dark-icon="favicon.svg" data-light-icon="favicon-light.svg">
-  <script src="assets/i18n.6e6ee46cc16f922c.js"></script>
+  <script src="assets/i18n.4604b51097d6ffa5.js"></script>
   <script src="assets/theme.62b2fa7c1f1ead20.js"></script>
   <meta name="description" content="PokerClub 牌局档案与单场明细。" data-l10n-attrs='{"content":"common-meta-archive"}'>
   <title data-l10n-id="record-document-title">牌局记分 · PokerClub</title>
-  <link rel="stylesheet" href="assets/site.356d1a0d59f738b7.css">
+  <link rel="stylesheet" href="assets/site.b43d746d8e574a51.css">
 </head>
 <body class="record-page">
 <main>
@@ -70,6 +70,21 @@
     <p id="record-settle-summary" class="record-status" role="status" aria-live="polite"></p>
     <ol id="record-settlement" class="record-settlement-list"></ol>
   </section>
+  <section class="record-card panel" aria-labelledby="record-card-heading">
+    <div class="section-heading"><div><h2 id="record-card-heading" data-l10n-id="record-card-heading">战绩图</h2><p data-l10n-id="record-card-intro">把本场结果和转账方案画成一张 JPG，不含游戏时长，可直接发到群里。只在浏览器内生成。</p></div>
+      <div class="record-actions">
+        <button id="record-card-generate" class="theme-toggle" type="button" disabled data-l10n-id="record-card-generate">生成战绩图</button>
+      </div>
+    </div>
+    <p id="record-card-status" class="record-status" role="status" aria-live="polite"></p>
+    <div id="record-card-preview" class="record-card-preview" hidden>
+      <img id="record-card-image" alt="战绩图预览" data-l10n-attrs='{"alt":"record-card-preview"}'>
+      <div class="record-actions">
+        <button id="record-card-share" class="theme-toggle" type="button" hidden data-l10n-id="record-card-share">分享</button>
+        <a id="record-card-download" class="theme-toggle" data-l10n-id="record-card-download">下载 JPG</a>
+      </div>
+    </div>
+  </section>
   <section class="record-preview panel" aria-labelledby="record-preview-heading">
     <div class="section-heading"><div><h2 id="record-preview-heading" data-l10n-id="record-preview">JSON 预览</h2><p data-l10n-id="record-preview-intro">绿色表示验证通过，复制后保存到 data/sessions/ 即可。</p></div>
       <div class="record-actions">
@@ -81,7 +96,7 @@
     <p id="record-status" class="record-status" role="status" aria-live="polite"></p>
   </section>
 </form>
-<script src="assets/record.cb4e9a484dbe0bad.js"></script>
+<script src="assets/record.c007d901df5765b4.js"></script>
 
   <footer><span data-l10n-id='common-footer'>PokerClub / 俱乐部牌局档案</span><a href="index.html" data-l10n-id='common-back-home'>← 返回总排行榜</a></footer>
 </main>

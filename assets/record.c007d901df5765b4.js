@@ -222,8 +222,228 @@
     };
   }
 
+  // --- result card: a JPG of the session for group chats ---
+  // Needs a valid session header and every row valid, but never play time:
+  // the card shows no minutes, so it works with "record play time" off.
+  const cardReady = (check) => check.rowsOk && Object.keys(check.meta).length === 0;
+
+  // value / divisor as an exact decimal with two places, halves away from zero.
+  function ratio(value, divisor) {
+    const negative = value < 0n;
+    const hundredths = ((negative ? -value : value) * 200n + divisor) / (2n * divisor);
+    const text = `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}`;
+    return negative && hundredths ? `-${text}` : text;
+  }
+
+  function cardModel(check, sheet, i18n) {
+    if (!cardReady(check)) throw new Error('The sheet is not complete');
+    const t = i18n.t;
+    const field = (value) => String(value).trim();
+    const currency = field(sheet.currency);
+    const sb = BigInt(field(sheet.sb)), bb = BigInt(field(sheet.bb)), size = BigInt(field(sheet.buyinBb));
+    const signed = (value) => (value > 0n ? `+${value}` : String(value));
+    const signedDecimal = (text) => (!text.startsWith('-') && text !== '0.00' ? `+${text}` : text);
+    const tone = (value) => (value > 0n ? 'gain' : value < 0n ? 'loss' : 'text');
+    const rows = check.results.map((result) => {
+      const pnl = BigInt(result.pnl), buyins = BigInt(result.buyins);
+      return { player: result.player.trim(), buyins, pnl, cashout: pnl + buyins * size * bb };
+    }).sort((a, b) => (b.pnl > a.pnl ? 1 : b.pnl < a.pnl ? -1 : playerKey(a.player) < playerKey(b.player) ? -1 : 1));
+    const total = (key) => rows.reduce((sum, row) => sum + row[key], 0n);
+    const net = total('pnl'), buyins = total('buyins');
+    const { transfers } = settle(check.results);
+    let settleNote;
+    if (!transfers) settleNote = t('record-settle-unbalanced', { value: i18n.number(String(net)), unit: currency });
+    else if (!transfers.length) settleNote = t('record-settle-even');
+    else settleNote = t('record-settle-count', { count: transfers.length });
+    return {
+      date: field(sheet.date), currency,
+      title: t('record-card-title'),
+      dateLabel: i18n.date(field(sheet.date)),
+      stakes: t('record-card-stakes', {
+        currency, sb: i18n.number(String(sb)), bb: i18n.number(String(bb)),
+        buyin: i18n.number(String(size)), amount: i18n.number(String(size * bb)),
+      }),
+      summary: t('record-card-summary', { players: rows.length, buyins: i18n.number(String(buyins)) }),
+      resultsTitle: t('record-players-title'),
+      columns: [t('common-player'), t('record-buyins'), t('record-cashout'), t('record-card-pnl')],
+      rows: rows.map((row) => ({
+        player: row.player,
+        buyins: `×${i18n.number(String(row.buyins))}`,
+        cashout: i18n.number(String(row.cashout)),
+        pnl: i18n.number(signed(row.pnl)),
+        bb: `${i18n.number(signedDecimal(ratio(row.pnl, bb)))} BB`,
+        tone: tone(row.pnl),
+      })),
+      total: {
+        label: t('record-card-total'),
+        buyins: `×${i18n.number(String(buyins))}`,
+        cashout: i18n.number(String(total('cashout'))),
+        pnl: i18n.number(signed(net)),
+        tone: net === 0n ? 'text' : 'loss',
+      },
+      settleTitle: t('record-settle-title'),
+      settleNote,
+      settleWarn: !transfers,
+      transfers: (transfers || []).map((transfer) => ({
+        from: transfer.from, to: transfer.to,
+        amount: `${i18n.number(String(transfer.amount))} ${currency}`,
+      })),
+    };
+  }
+
+  function cardFilename(card) {
+    const slug = (value) => String(value).replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'session';
+    return `poker-session-${slug(card.date)}-${slug(card.currency)}.jpg`;
+  }
+
+  function wrapText(ctx, text, width) {
+    const lines = [];
+    for (const paragraph of String(text).split('\n')) {
+      let line = '';
+      for (const character of paragraph) {
+        if (line && ctx.measureText(line + character).width > width) {
+          const space = line.lastIndexOf(' ');
+          if (space > 0) { lines.push(line.slice(0, space)); line = line.slice(space + 1); } else { lines.push(line); line = ''; }
+        }
+        if (!line && character === ' ') continue;
+        line += character;
+      }
+      lines.push(line);
+    }
+    return lines;
+  }
+
+  const CARD_COLORS = { background: '#f1eee6', surface: '#fffdf8', line: '#e2e4da', text: '#193c2d', muted: '#788479', gold: '#ac8c50', gain: '#246c50', loss: '#b75c50', cream: '#f7f4e9' };
+
+  function renderCard(card, document) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080; canvas.height = 1;
+    let ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas is unavailable');
+    // Japanese and Korean need their own CJK faces; Chinese fonts would draw kanji in Chinese forms.
+    const lang = String(document?.documentElement?.lang || '');
+    const cjk = /^ja\b/i.test(lang) ? '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo'
+      : /^ko\b/i.test(lang) ? '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR"' : '"PingFang SC"';
+    const font = (size, weight = 400) => `${weight} ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", ${cjk}, sans-serif`;
+    const lines = (text, size, width, weight = 400) => { ctx.font = font(size, weight); return wrapText(ctx, text, width).length; };
+    // Layout first, on a 1px canvas, then size the real one.
+    const stakesTop = 232;
+    const summaryTop = stakesTop + lines(card.stakes, 23, 936) * 32 + 4;
+    const heroBottom = summaryTop + lines(card.summary, 21, 936) * 30 + 36;
+    const tableTop = heroBottom + 22;
+    const headerTop = tableTop + 26 + 32 + 20;
+    const ROW = 86;
+    const rowsTop = headerTop + 36;
+    const totalTop = rowsTop + card.rows.length * ROW;
+    const tableBottom = totalTop + ROW + 8;
+    const settleTop = tableBottom + 22;
+    const noteTop = settleTop + 26 + 32 + 10;
+    const transfersTop = noteTop + lines(card.settleNote, 20, 936) * 28 + 14;
+    const settleBottom = transfersTop + card.transfers.length * 58 + 22;
+    canvas.height = settleBottom + 88;
+    ctx = canvas.getContext('2d');
+    ctx.textBaseline = 'top';
+
+    const text = (value, x, y, size, width, color = CARD_COLORS.text, leading = size * 1.35, weight = 400) => {
+      ctx.font = font(size, weight); ctx.fillStyle = color;
+      for (const line of wrapText(ctx, value, width)) { ctx.fillText(line, x, y); y += leading; }
+      return y;
+    };
+    // One line, shrunk (down to a floor) and then cut with an ellipsis to fit.
+    const fitted = (value, size, width, weight, floor = Math.round(size * 0.7)) => {
+      let current = size;
+      ctx.font = font(current, weight);
+      while (current > floor && ctx.measureText(value).width > width) { current -= 1; ctx.font = font(current, weight); }
+      let shown = String(value);
+      if (ctx.measureText(shown).width > width) {
+        const characters = [...shown];
+        while (characters.length > 1 && ctx.measureText(`${characters.join('')}…`).width > width) characters.pop();
+        shown = `${characters.join('')}…`;
+      }
+      return { shown, size: current };
+    };
+    const left = (value, x, y, size, width, color, weight = 400) => {
+      const fit = fitted(value, size, width, weight);
+      ctx.fillStyle = color; ctx.fillText(fit.shown, x, y + (size - fit.size) / 2);
+    };
+    const right = (value, x, y, size, width, color, weight = 400) => {
+      const fit = fitted(value, size, width, weight);
+      ctx.fillStyle = color; ctx.fillText(fit.shown, x - ctx.measureText(fit.shown).width, y + (size - fit.size) / 2);
+    };
+    const line = (x1, y1, x2, y2, color, width = 1) => {
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+    };
+    const rounded = (x, y, width, height, radius, fill) => {
+      ctx.beginPath(); ctx.moveTo(x + radius, y); ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius); ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height); ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius); ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y); ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+    };
+    const toneColor = (tone) => CARD_COLORS[tone] || CARD_COLORS.text;
+
+    // JPEG has no transparency: paint the whole page.
+    ctx.fillStyle = CARD_COLORS.background; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const glow = ctx.createLinearGradient(40, 24, 1040, heroBottom);
+    glow.addColorStop(0, '#244b35'); glow.addColorStop(1, '#10271f');
+    rounded(24, 24, 1032, heroBottom - 24, 30, glow);
+    text('♠', 814, 56, 190, 220, '#c6b77916');
+    rounded(72, 59, 42, 42, 12, '#ffffff0d');
+    text('♠', 82, 63, 30, 34, '#dfc991');
+    text('PokerClub', 130, 67, 25, 878, '#e2d3ac', 32, 500);
+    text(card.title, 72, 122, 20, 936, '#9caf9f');
+    text(card.dateLabel, 72, 152, 60, 936, CARD_COLORS.cream, 72, 600);
+    text(card.stakes, 72, stakesTop, 23, 936, '#c8b98f', 32);
+    text(card.summary, 72, summaryTop, 21, 936, '#a6bca9', 30);
+
+    // Results, biggest winner first.
+    const columns = [
+      { edge: 128, width: 330 }, // player: left edge, after the place number
+      { edge: 590, width: 130 }, // buy-ins: right edge
+      { edge: 790, width: 180 }, // cash-out
+      { edge: 1008, width: 200 }, // PnL
+    ];
+    rounded(40, tableTop + 3, 1000, tableBottom - tableTop, 24, '#e5e4db');
+    rounded(40, tableTop, 1000, tableBottom - tableTop, 24, CARD_COLORS.surface);
+    text(card.resultsTitle, 72, tableTop + 26, 25, 936, CARD_COLORS.text, 32, 500);
+    left(card.columns[0], columns[0].edge, headerTop, 17, columns[0].width, CARD_COLORS.muted);
+    for (let index = 1; index < 4; index++) right(card.columns[index], columns[index].edge, headerTop, 17, columns[index].width, CARD_COLORS.muted);
+    card.rows.forEach((row, index) => {
+      const top = rowsTop + index * ROW;
+      line(72, top, 1008, top, CARD_COLORS.line);
+      left(String(index + 1), 72, top + 26, 24, 44, CARD_COLORS.gold, 600);
+      left(row.player, columns[0].edge, top + 23, 30, columns[0].width, CARD_COLORS.text, 500);
+      right(row.buyins, columns[1].edge, top + 25, 26, columns[1].width, CARD_COLORS.muted);
+      right(row.cashout, columns[2].edge, top + 25, 26, columns[2].width, CARD_COLORS.text);
+      right(row.pnl, columns[3].edge, top + 14, 32, columns[3].width, toneColor(row.tone), 600);
+      right(row.bb, columns[3].edge, top + 54, 17, columns[3].width, CARD_COLORS.muted);
+    });
+    line(72, totalTop, 1008, totalTop, '#cfd5c7', 2);
+    left(card.total.label, columns[0].edge, totalTop + 26, 24, columns[0].width, CARD_COLORS.muted, 500);
+    right(card.total.buyins, columns[1].edge, totalTop + 26, 26, columns[1].width, CARD_COLORS.muted);
+    right(card.total.cashout, columns[2].edge, totalTop + 26, 26, columns[2].width, CARD_COLORS.text);
+    right(card.total.pnl, columns[3].edge, totalTop + 23, 32, columns[3].width, toneColor(card.total.tone), 600);
+
+    // Settling up: who pays whom.
+    rounded(40, settleTop, 1000, settleBottom - settleTop, 24, CARD_COLORS.surface);
+    text(card.settleTitle, 72, settleTop + 26, 25, 936, CARD_COLORS.text, 32, 500);
+    text(card.settleNote, 72, noteTop, 20, 936, card.settleWarn ? CARD_COLORS.loss : CARD_COLORS.muted, 28);
+    card.transfers.forEach((transfer, index) => {
+      const top = transfersTop + index * 58;
+      if (index) line(72, top - 6, 1008, top - 6, CARD_COLORS.line);
+      left(transfer.from, 72, top + 6, 28, 290, CARD_COLORS.loss, 500);
+      left('→', 380, top + 6, 28, 40, CARD_COLORS.gold);
+      left(transfer.to, 436, top + 6, 28, 290, CARD_COLORS.gain, 500);
+      right(transfer.amount, 1008, top + 6, 28, 260, CARD_COLORS.text, 600);
+    });
+
+    line(72, canvas.height - 60, 1008, canvas.height - 60, '#d4d9cc');
+    text('PokerClub', 72, canvas.height - 42, 16, 936, CARD_COLORS.gold);
+    return canvas;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { settle, playerKey, buyinPnl, checkSheet, errorsShown, errorView };
+    module.exports = { settle, playerKey, buyinPnl, checkSheet, errorsShown, errorView, cardReady, cardModel, cardFilename, renderCard };
   }
   if (!root.document) return;
   const document = root.document;
@@ -492,8 +712,72 @@
     }
     copyJsonBtn.disabled = !view.copyable;
     renderSettlement(check);
+    syncCard(check);
     return check;
   }
+
+  // --- result card ---
+  // Any edit or language switch drops a drawn card, so a shared image always
+  // matches the sheet on screen.
+  const cardButton = get('record-card-generate');
+  const cardStatus = get('record-card-status');
+  const cardPreview = get('record-card-preview');
+  const cardImage = get('record-card-image');
+  const cardShare = get('record-card-share');
+  const cardDownload = get('record-card-download');
+  let cardUrl = null, cardFile = null, cardVersion = 0;
+
+  function clearCard() {
+    cardVersion += 1;
+    if (cardUrl) root.URL.revokeObjectURL(cardUrl);
+    cardUrl = null; cardFile = null;
+    cardPreview.hidden = true;
+    cardImage.removeAttribute('src');
+    cardButton.removeAttribute('aria-busy');
+  }
+
+  function syncCard(check) {
+    clearCard();
+    cardButton.disabled = !cardReady(check);
+    cardStatus.textContent = cardReady(check) ? '' : t('record-card-pending');
+  }
+
+  async function generateCard() {
+    const check = checkSheet(readSheet());
+    if (!cardReady(check)) return;
+    clearCard();
+    const version = cardVersion;
+    cardButton.disabled = true; cardButton.setAttribute('aria-busy', 'true');
+    cardStatus.textContent = t('record-card-generating');
+    try {
+      const card = cardModel(check, readSheet(), i18n);
+      await document.fonts?.ready;
+      if (version !== cardVersion) return;
+      const canvas = renderCard(card, document);
+      const blob = await new Promise((resolve, reject) => canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('JPEG encoding failed'))), 'image/jpeg', 0.92));
+      if (version !== cardVersion) return;
+      const name = cardFilename(card);
+      cardUrl = root.URL.createObjectURL(blob);
+      cardFile = typeof root.File === 'function' ? new root.File([blob], name, { type: 'image/jpeg' }) : null;
+      cardImage.src = cardUrl;
+      cardDownload.href = cardUrl;
+      cardDownload.download = name;
+      // Phones share straight into chat apps; elsewhere only the download shows.
+      cardShare.hidden = !(cardFile && root.navigator.canShare?.({ files: [cardFile] }));
+      cardPreview.hidden = false;
+      cardStatus.textContent = t('record-card-ready');
+    } catch {
+      if (version === cardVersion) cardStatus.textContent = t('record-card-error');
+    } finally {
+      if (version === cardVersion) { cardButton.disabled = false; cardButton.removeAttribute('aria-busy'); }
+    }
+  }
+
+  cardButton.addEventListener('click', generateCard);
+  cardShare.addEventListener('click', async () => {
+    if (!cardFile) return;
+    try { await root.navigator.share({ files: [cardFile] }); } catch { /* Cancelled or refused: the download still works. */ }
+  });
 
   // --- settlement ---
   // Uses only rows that already validate; never changes inputs, status or JSON preview.

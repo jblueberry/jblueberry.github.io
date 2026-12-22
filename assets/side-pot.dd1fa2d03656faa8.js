@@ -185,7 +185,8 @@
   const save = () => { try { root.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* Private mode may block storage. */ } };
 
   const rows = $('side-pot-rows');
-  const nameOf = i => state.players[i].name.trim() || t('side-pot-player', { index: i + 1 });
+  // Typed names show in capitals in the results (`display_name` in src/model.rs); inputs keep what was typed.
+  const nameOf = i => state.players[i].name.trim().toUpperCase() || t('side-pot-player', { index: i + 1 });
 
   function field(className, labelKey, control) {
     const wrap = doc.createElement('label');

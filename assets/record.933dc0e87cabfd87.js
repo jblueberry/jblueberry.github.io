@@ -10,6 +10,8 @@
   // Inside a group every loser pays exactly once; winners then settle the
   // differences among themselves, which keeps each group at k - 1 transfers.
   const EXACT_LIMIT = 16;
+  // Names show in capitals (`display_name` in src/model.rs); inputs and the JSON keep what was entered.
+  const shown = (name) => String(name).toUpperCase();
   const byPlayer = (a, b) => (a.player < b.player ? -1 : a.player > b.player ? 1 : 0);
   const abs = value => (value < 0n ? -value : value);
 
@@ -267,7 +269,7 @@
       resultsTitle: t('record-players-title'),
       columns: [t('common-player'), t('record-buyins'), t('record-cashout'), t('record-card-pnl')],
       rows: rows.map((row) => ({
-        player: row.player,
+        player: shown(row.player),
         buyins: `×${i18n.number(String(row.buyins))}`,
         cashout: i18n.number(String(row.cashout)),
         pnl: i18n.number(signed(row.pnl)),
@@ -285,7 +287,7 @@
       settleNote,
       settleWarn: !transfers,
       transfers: (transfers || []).map((transfer) => ({
-        from: transfer.from, to: transfer.to,
+        from: shown(transfer.from), to: shown(transfer.to),
         amount: `${i18n.number(String(transfer.amount))} ${currency}`,
       })),
     };
@@ -563,7 +565,7 @@
     for (const p of playerList) {
       const opt = document.createElement('option');
       opt.value = p;
-      opt.textContent = p;
+      opt.textContent = shown(p);
       if (p === player) opt.selected = true;
       select.append(opt);
     }
@@ -803,7 +805,7 @@
         settleSummary.textContent = t('record-settle-count', { count: transfers.length });
         settleSummary.classList.add('record-status-ok');
         for (const transfer of transfers) {
-          const line = t('record-settle-transfer', { from: transfer.from, to: transfer.to, amount: amount(transfer.amount), unit: currency });
+          const line = t('record-settle-transfer', { from: shown(transfer.from), to: shown(transfer.to), amount: amount(transfer.amount), unit: currency });
           const item = document.createElement('li');
           item.textContent = line;
           settleList.append(item);

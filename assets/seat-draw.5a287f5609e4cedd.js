@@ -121,6 +121,8 @@
   const t = (key, args) => (i18n ? i18n.t(key, args) : key);
   const $ = id => doc.getElementById(id);
   const num = value => (i18n ? i18n.number(String(value)) : String(value));
+  // Names show in capitals (`display_name` in src/model.rs); the list keeps what was typed.
+  const shown = name => String(name).toUpperCase();
 
   // dealerPlays: someone sits in the dealer's place; dealerName: '' draws them, else that player.
   // second: mark the player across from the dealer, who deals the second deck.
@@ -162,7 +164,10 @@
 
   function errorText(issue) {
     switch (issue.kind) {
-      case 'duplicate': return t('seat-draw-error-duplicate', { names: i18n ? i18n.list(issue.names) : issue.names.join(', ') });
+      case 'duplicate': {
+        const names = issue.names.map(shown);
+        return t('seat-draw-error-duplicate', { names: i18n ? i18n.list(names) : names.join(', ') });
+      }
       case 'long': return t('seat-draw-error-long', { max: num(MAX_NAME) });
       case 'many': return t('seat-draw-error-many', { players: num(issue.players), seats: num(issue.seats) });
       case 'few': return t('seat-draw-error-few');
@@ -190,7 +195,7 @@
     number.className = 'seat-draw-number';
     number.textContent = num(index + 1);
     const label = doc.createElement('b');
-    label.textContent = name ?? t('seat-draw-open');
+    label.textContent = name === null ? t('seat-draw-open') : shown(name);
     seat.append(number, label);
     if (second) seat.append(chip('seat-draw-second', t('seat-draw-second-mark')));
     if (hasButton) seat.append(chip('seat-draw-chip', 'D', t('seat-draw-button-mark')));
@@ -207,7 +212,7 @@
     }
     dealer.className = 'seat-draw-seat seat-draw-dealer-seat';
     const label = doc.createElement('b');
-    label.textContent = result?.dealer ?? t('seat-draw-open');
+    label.textContent = result?.dealer ? shown(result.dealer) : t('seat-draw-open');
     dealer.append(chip('seat-draw-number', t('seat-draw-dealer')), label);
     if (result?.button === -1) dealer.append(chip('seat-draw-chip', 'D', t('seat-draw-button-mark')));
     return dealer;
@@ -219,16 +224,16 @@
     const mark = index => (result.button === index ? ` (${t('seat-draw-button-mark')})` : '');
     const second = secondIndex(result);
     return [
-      result.dealer === null ? null : `${t('seat-draw-dealer-seat')} ${result.dealer}${mark(-1)}`,
-      ...result.seats.map((name, i) => (name === null ? null : `${t('seat-draw-seat', { seat: num(i + 1) })} ${name}${mark(i)}`)),
-      second === null ? null : t('seat-draw-second-line', { name: result.seats[second], seat: t('seat-draw-seat', { seat: num(second + 1) }) }),
+      result.dealer === null ? null : `${t('seat-draw-dealer-seat')} ${shown(result.dealer)}${mark(-1)}`,
+      ...result.seats.map((name, i) => (name === null ? null : `${t('seat-draw-seat', { seat: num(i + 1) })} ${shown(name)}${mark(i)}`)),
+      second === null ? null : t('seat-draw-second-line', { name: shown(result.seats[second]), seat: t('seat-draw-seat', { seat: num(second + 1) }) }),
     ].filter(Boolean);
   }
 
   // Random, or one of the listed players; a chosen player who leaves the list falls back to random.
   function fillDealers(names) {
     const select = $('seat-draw-dealer-name');
-    const options = [['', t('seat-draw-dealer-random')], ...names.map(name => [name, name])];
+    const options = [['', t('seat-draw-dealer-random')], ...names.map(name => [name, shown(name)])];
     select.replaceChildren(...options.map(([value, text]) => {
       const option = doc.createElement('option');
       option.value = value;

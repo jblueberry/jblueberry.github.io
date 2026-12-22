@@ -24,14 +24,18 @@
     return { names, duplicates, tooLong: names.filter(name => name.length > MAX_NAME) };
   }
 
-  /** What stops a draw, or null when the table can be drawn. */
-  function problem(names, seats) {
+  /**
+   * What stops a draw, or null when the table can be drawn. A playing dealer
+   * sits in the dealer's place, one more than the numbered seats.
+   */
+  function problem(names, seats, { dealer = false } = {}) {
     const parsed = typeof names === 'string' ? parseNames(names) : names;
     if (!Number.isInteger(seats) || seats < MIN_SEATS || seats > MAX_SEATS) return { kind: 'seats' };
     if (parsed.duplicates.length) return { kind: 'duplicate', names: parsed.duplicates };
     if (parsed.tooLong.length) return { kind: 'long' };
     if (parsed.names.length < 2) return { kind: 'few' };
-    if (parsed.names.length > seats) return { kind: 'many', players: parsed.names.length, seats };
+    const room = seats + (dealer ? 1 : 0);
+    if (parsed.names.length > room) return { kind: 'many', players: parsed.names.length, seats: room };
     return null;
   }
 
@@ -56,16 +60,48 @@
     return out;
   }
 
+  /** The listed name matching `wanted` after trimming and lowercasing, or null. */
+  const findName = (names, wanted) => {
+    const key = String(wanted ?? '').trim().toLowerCase();
+    return key ? names.find(name => name.toLowerCase() === key) ?? null : null;
+  };
+
   /**
    * seats: array of length `seats`, each a player name or null for an empty seat (index 0 = seat 1).
-   * button: index of the seat holding the button, always an occupied one, or null when not drawn.
+   * dealer: the player in the dealer's place, or null when the dealer does not play.
+   *   `dealer: true` draws one uniformly; a name puts that player there.
+   * button: index of the seat holding the button (-1 = the dealer's place), always an
+   *   occupied one, or null when not drawn.
+   * Every seating allowed by the options is equally likely.
    */
-  function drawSeats(names, seats, next, { button = false } = {}) {
+  function drawSeats(names, seats, next, { button = false, dealer = false } = {}) {
+    let seated = null, rest = names;
+    if (dealer !== false) {
+      seated = typeof dealer === 'string' ? findName(names, dealer) : names[randomBelow(names.length, next)];
+      if (seated === null) throw new RangeError('dealer is not on the list');
+      rest = names.filter(name => name !== seated);
+    }
     const order = shuffle([...Array(seats).keys()], next);
     const table = Array(seats).fill(null);
-    names.forEach((name, i) => { table[order[i]] = name; });
-    const occupied = table.map((name, i) => (name === null ? -1 : i)).filter(i => i >= 0);
-    return { seats: table, button: button ? occupied[randomBelow(occupied.length, next)] : null };
+    rest.forEach((name, i) => { table[order[i]] = name; });
+    const occupied = [...(seated === null ? [] : [-1]), ...table.map((name, i) => (name === null ? -1 : i)).filter(i => i >= 0)];
+    return { seats: table, dealer: seated, button: button ? occupied[randomBelow(occupied.length, next)] : null };
+  }
+
+  /**
+   * The seat facing the dealer, who deals the second deck: the dealer's place and
+   * the numbered seats form one ring, and the occupied seat nearest the point
+   * across from the dealer wins; of two equally near, the lower seat number.
+   */
+  function oppositeSeat(seats) {
+    const ring = seats.length + 1, across = ring / 2;
+    let best = null;
+    seats.forEach((name, i) => {
+      if (name === null) return;
+      const distance = Math.abs(i + 1 - across);
+      if (best === null || distance < best.distance) best = { index: i, distance };
+    });
+    return best ? best.index : null;
   }
 
   const cryptoNext = () => {
@@ -75,7 +111,7 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { parseNames, problem, randomBelow, shuffle, drawSeats, MIN_SEATS, MAX_SEATS, MAX_NAME };
+    module.exports = { parseNames, problem, randomBelow, shuffle, drawSeats, oppositeSeat, findName, MIN_SEATS, MAX_SEATS, MAX_NAME };
   }
 
   const doc = root.document;
@@ -86,7 +122,9 @@
   const $ = id => doc.getElementById(id);
   const num = value => (i18n ? i18n.number(String(value)) : String(value));
 
-  const fresh = () => ({ seats: DEFAULT_SEATS, names: '', button: true, result: null });
+  // dealerPlays: someone sits in the dealer's place; dealerName: '' draws them, else that player.
+  // second: mark the player across from the dealer, who deals the second deck.
+  const fresh = () => ({ seats: DEFAULT_SEATS, names: '', button: true, dealerPlays: false, dealerName: '', second: false, result: null });
   function load() {
     try {
       const saved = JSON.parse(root.localStorage.getItem(STORAGE_KEY));
@@ -96,21 +134,31 @@
       const names = typeof saved.names === 'string' ? saved.names.slice(0, 2000) : '';
       let result = null;
       const r = saved.result;
+      const dealer = r?.dealer ?? null;
       if (r && Array.isArray(r.seats) && r.seats.length >= MIN_SEATS && r.seats.length <= MAX_SEATS
         && r.seats.every(s => s === null || (typeof s === 'string' && s.length <= MAX_NAME))
-        && (r.button === null || (Number.isInteger(r.button) && typeof r.seats[r.button] === 'string'))
+        && (dealer === null || (typeof dealer === 'string' && dealer.length <= MAX_NAME))
+        && (r.button === null || (r.button === -1 ? dealer !== null : Number.isInteger(r.button) && typeof r.seats[r.button] === 'string'))
         && typeof r.names === 'string') {
-        result = { seats: r.seats, button: r.button, names: r.names.slice(0, 2000) };
+        result = { seats: r.seats, dealer, button: r.button, names: r.names.slice(0, 2000) };
       }
-      return { seats, names, button: saved.button !== false, result };
+      const dealerName = typeof saved.dealerName === 'string' ? saved.dealerName.slice(0, MAX_NAME) : '';
+      return { seats, names, button: saved.button !== false, dealerPlays: saved.dealerPlays === true, dealerName, second: saved.second === true, result };
     } catch { return fresh(); }
   }
   let state = load();
   let confirmTimer = null;
   const save = () => { try { root.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* Private mode may block storage. */ } };
 
-  // A result is current while the list and seat count are the ones it was drawn from.
-  const signature = () => `${state.seats}\n${parseNames(state.names).names.join('\n').toLowerCase()}`;
+  // The chosen dealer while they are still on the list; '' (drawn) otherwise.
+  const chosenDealer = names => findName(names, state.dealerName) ?? '';
+  // A result is current while the list, seat count and dealer are the ones it was drawn from;
+  // the second-deck mark is only shown, so toggling it never makes a result stale.
+  const signature = () => {
+    const names = parseNames(state.names).names;
+    const dealer = state.dealerPlays ? `dealer:${chosenDealer(names).toLowerCase() || '*'}` : '';
+    return `${state.seats}\n${dealer}\n${names.join('\n').toLowerCase()}`;
+  };
 
   function errorText(issue) {
     switch (issue.kind) {
@@ -122,9 +170,17 @@
     }
   }
 
-  function seatNode(index, name, hasButton, total) {
+  const chip = (className, text, title) => {
+    const element = doc.createElement('span');
+    element.className = className;
+    element.textContent = text;
+    if (title) element.title = title;
+    return element;
+  };
+
+  function seatNode(index, name, hasButton, total, second) {
     const seat = doc.createElement('li');
-    seat.className = `seat-draw-seat${name === null ? ' is-open' : ''}`;
+    seat.className = `seat-draw-seat${name === null ? ' is-open' : ''}${second ? ' is-second' : ''}`;
     // Slot 0 at the top is the dealer; seats 1..n run clockwise from the dealer's left.
     const angle = -Math.PI / 2 + ((index + 1) * 2 * Math.PI) / (total + 1);
     seat.style.left = `${50 + 50 * Math.cos(angle)}%`;
@@ -136,24 +192,58 @@
     const label = doc.createElement('b');
     label.textContent = name ?? t('seat-draw-open');
     seat.append(number, label);
-    if (hasButton) {
-      const chip = doc.createElement('span');
-      chip.className = 'seat-draw-chip';
-      chip.textContent = 'D';
-      chip.title = t('seat-draw-button-mark');
-      seat.append(chip);
-    }
+    if (second) seat.append(chip('seat-draw-second', t('seat-draw-second-mark')));
+    if (hasButton) seat.append(chip('seat-draw-chip', 'D', t('seat-draw-button-mark')));
     return seat;
   }
 
+  // The dealer's place at the top: a label, or a seat when the dealer plays.
+  function dealerNode(result) {
+    const dealer = doc.createElement('li');
+    if (!result?.dealer && !(state.dealerPlays && !result)) {
+      dealer.className = 'seat-draw-dealer';
+      dealer.textContent = t('seat-draw-dealer');
+      return dealer;
+    }
+    dealer.className = 'seat-draw-seat seat-draw-dealer-seat';
+    const label = doc.createElement('b');
+    label.textContent = result?.dealer ?? t('seat-draw-open');
+    dealer.append(chip('seat-draw-number', t('seat-draw-dealer')), label);
+    if (result?.button === -1) dealer.append(chip('seat-draw-chip', 'D', t('seat-draw-button-mark')));
+    return dealer;
+  }
+
+  const secondIndex = result => (state.second && result ? oppositeSeat(result.seats) : null);
+
   function lines(result) {
-    return result.seats.map((name, i) => (name === null ? null : `${t('seat-draw-seat', { seat: num(i + 1) })} ${name}${result.button === i ? ` (${t('seat-draw-button-mark')})` : ''}`))
-      .filter(Boolean);
+    const mark = index => (result.button === index ? ` (${t('seat-draw-button-mark')})` : '');
+    const second = secondIndex(result);
+    return [
+      result.dealer === null ? null : `${t('seat-draw-dealer-seat')} ${result.dealer}${mark(-1)}`,
+      ...result.seats.map((name, i) => (name === null ? null : `${t('seat-draw-seat', { seat: num(i + 1) })} ${name}${mark(i)}`)),
+      second === null ? null : t('seat-draw-second-line', { name: result.seats[second], seat: t('seat-draw-seat', { seat: num(second + 1) }) }),
+    ].filter(Boolean);
+  }
+
+  // Random, or one of the listed players; a chosen player who leaves the list falls back to random.
+  function fillDealers(names) {
+    const select = $('seat-draw-dealer-name');
+    const options = [['', t('seat-draw-dealer-random')], ...names.map(name => [name, name])];
+    select.replaceChildren(...options.map(([value, text]) => {
+      const option = doc.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      return option;
+    }));
+    select.value = chosenDealer(names);
+    select.disabled = !state.dealerPlays;
+    $('seat-draw-dealer-field').hidden = !state.dealerPlays;
   }
 
   function render({ animate = false } = {}) {
     const parsed = parseNames(state.names);
-    const issue = problem(parsed, state.seats);
+    const issue = problem(parsed, state.seats, { dealer: state.dealerPlays });
+    fillDealers(parsed.names);
     $('seat-draw-names').setAttribute('aria-invalid', issue && issue.kind !== 'few' ? 'true' : 'false');
     $('seat-draw-count').textContent = t('seat-draw-count', { players: num(parsed.names.length), seats: num(state.seats) });
     $('seat-draw-error').textContent = issue && !(issue.kind === 'few' && parsed.names.length === 0) ? errorText(issue) : '';
@@ -165,16 +255,17 @@
     const table = $('seat-draw-table');
     table.classList.toggle('is-drawing', animate);
     const seats = result ? result.seats : Array(state.seats).fill(null);
-    const dealer = doc.createElement('li');
-    dealer.className = 'seat-draw-dealer';
-    dealer.textContent = t('seat-draw-dealer');
-    table.replaceChildren(dealer, ...seats.map((name, i) => seatNode(i, name, result?.button === i, seats.length)));
+    const second = secondIndex(result);
+    table.replaceChildren(dealerNode(result), ...seats.map((name, i) => seatNode(i, name, result?.button === i, seats.length, second === i)));
     table.classList.toggle('is-empty', !result);
 
     const list = $('seat-draw-list');
-    list.replaceChildren(...(result ? lines(result) : []).map(text => {
+    const shown = result ? lines(result) : [];
+    list.replaceChildren(...shown.map((text, index) => {
       const item = doc.createElement('li');
       item.textContent = text;
+      // The second-deck line closes the list and spans the whole row.
+      if (second !== null && index === shown.length - 1) item.className = 'seat-draw-list-note';
       return item;
     }));
     $('seat-draw-status').textContent = !result ? t('seat-draw-empty')
@@ -189,6 +280,8 @@
     $('seat-draw-seats').value = String(state.seats);
     $('seat-draw-names').value = state.names;
     $('seat-draw-button').checked = state.button;
+    $('seat-draw-dealer-plays').checked = state.dealerPlays;
+    $('seat-draw-second').checked = state.second;
     render();
   }
 
@@ -204,16 +297,21 @@
     if (target.id === 'seat-draw-seats') state.seats = Number(target.value);
     else if (target.id === 'seat-draw-names') state.names = target.value;
     else if (target.id === 'seat-draw-button') state.button = target.checked;
+    else if (target.id === 'seat-draw-dealer-plays') state.dealerPlays = target.checked;
+    else if (target.id === 'seat-draw-dealer-name') state.dealerName = target.value;
+    else if (target.id === 'seat-draw-second') state.second = target.checked;
     render();
   });
   form.addEventListener('change', event => {
     if (event.target.id === 'seat-draw-seats') { state.seats = Number(event.target.value); render(); }
+    else if (event.target.id === 'seat-draw-dealer-name') { state.dealerName = event.target.value; render(); }
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const parsed = parseNames(state.names);
-    if (problem(parsed, state.seats)) return;
-    const drawn = drawSeats(parsed.names, state.seats, cryptoNext, { button: state.button });
+    if (problem(parsed, state.seats, { dealer: state.dealerPlays })) return;
+    const dealer = state.dealerPlays ? chosenDealer(parsed.names) || true : false;
+    const drawn = drawSeats(parsed.names, state.seats, cryptoNext, { button: state.button, dealer });
     state.result = { ...drawn, names: signature() };
     render({ animate: !root.matchMedia?.('(prefers-reduced-motion: reduce)').matches });
   });
@@ -231,7 +329,7 @@
       root.clearTimeout(confirmTimer);
       confirmTimer = null;
       target.textContent = t('seat-draw-reset');
-      state = { ...fresh(), seats: state.seats, button: state.button };
+      state = { ...fresh(), seats: state.seats, button: state.button, dealerPlays: state.dealerPlays, second: state.second };
       fill();
     } else if (target.id === 'seat-draw-copy' && state.result) {
       const text = lines(state.result).join('\n');

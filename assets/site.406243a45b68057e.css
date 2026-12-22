@@ -939,6 +939,12 @@
 .seat-draw-inputs .record-error:empty { display: none; }
 .seat-draw-check { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
 .seat-draw-check input { width: 18px; height: 18px; accent-color: var(--gold); }
+.seat-draw-sub { margin: -6px 0 0 26px; }
+.seat-draw-sub[hidden] { display: none; }
+.seat-draw-dealer-seat { left: 50%; top: 0; border-color: #efe9da; background: #183a2a; }
+.seat-draw-dealer-seat .seat-draw-number { color: #efe9da; font-weight: 600; }
+.seat-draw-seat.is-second { border-color: #8fd3ad; box-shadow: 0 0 0 2px rgba(143, 211, 173, .35); }
+.seat-draw-second { padding: 0 6px; border-radius: 8px; background: #8fd3ad; color: #10291d; font-size: 10px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .seat-draw-go { min-height: 44px; padding: 0 22px; border: 0; border-radius: 22px; background: var(--gold); color: #1a1712; font: inherit; font-weight: 600; cursor: pointer; }
 .seat-draw-go:disabled { opacity: .45; cursor: not-allowed; }
 .seat-draw-result { position: sticky; top: 12px; border-color: #5d5438; background: radial-gradient(120% 90% at 25% 0, #1d4a35, #10291d 60%, #0c1f16); color: #f3efe2; }
@@ -960,6 +966,7 @@
 .seat-draw-status:empty { display: none; }
 .seat-draw-list { margin: 12px 0 0; padding-left: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: 4px 16px; font-variant-numeric: tabular-nums; }
 .seat-draw-list:empty { display: none; }
+.seat-draw-list-note { grid-column: 1 / -1; color: #8fd3ad; }
 .seat-draw-result .theme-toggle { margin: 16px 0 0; }
 [data-theme="light"] .seat-draw-inputs textarea { border-color: var(--line); background: var(--surface); }
 [data-theme="light"] .seat-draw-result { border-color: #b8c7b0; background: radial-gradient(120% 90% at 25% 0, #2d6b4c, #1d5238 60%, #174530); }

@@ -6,7 +6,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0c120f">
   <link id="site-icon" rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg" data-dark-icon="favicon.svg" data-light-icon="favicon-light.svg">
-  <script src="assets/i18n.3855fc8851a61131.js"></script>
+  <script src="assets/i18n.7272635c6637d0d1.js"></script>
   <script src="assets/theme.62b2fa7c1f1ead20.js"></script>
   <meta name="description" content="PokerClub 牌局档案与单场明细。" data-l10n-attrs='{"content":"common-meta-archive"}'>
   <title data-l10n-id="record-document-title">牌局记分 · PokerClub</title>
@@ -18,6 +18,7 @@
   <div class="breadcrumbs"><a href="index.html" data-l10n-id='nav-players'>玩家表现</a><span>/</span><span data-l10n-id="record-title">牌局记分</span></div>
 <section class="page-heading"><div class="label">SESSION JSON BUILDER</div><h1 data-l10n-id='record-title'>牌局记分</h1><p data-l10n-id='record-intro'>填写本场牌局信息，生成严格匹配数据格式的 JSON 文件，保存到 data/sessions/ 目录即可纳入统计。只在浏览器本地生成，不会写入服务器。</p></section>
 <form id="record-form" class="record-page" novalidate>
+  <p id="record-link-note" class="pot-limit-hint" role="status" data-l10n-id="record-link-opened" hidden>这是链接里的牌局。你自己没填完的那场还在，从导航重新进入“记分”就能找回。</p>
   <section class="record-meta panel" aria-labelledby="record-meta-heading">
     <h2 id="record-meta-heading" data-l10n-id="record-meta">牌局基本信息</h2>
     <div class="record-grid">
@@ -57,6 +58,7 @@
       <div class="record-actions">
         <button id="record-add-player" class="theme-toggle" type="button" data-l10n-id="record-add-player">＋ 添加玩家</button>
         <button id="record-reset" class="theme-toggle" type="button" data-l10n-id="record-reset">新的一场</button>
+        <button id="record-link-copy" class="theme-toggle" type="button" data-l10n-id="record-link-copy">复制分享链接</button>
       </div>
     </div>
     <div id="record-rows" class="record-rows"></div>
@@ -96,7 +98,7 @@
     <p id="record-status" class="record-status" role="status" aria-live="polite"></p>
   </section>
 </form>
-<script src="assets/record.933dc0e87cabfd87.js"></script>
+<script src="assets/record.eafc328b596129bb.js"></script>
 
   <footer><span data-l10n-id='common-footer'>PokerClub / 俱乐部牌局档案</span><a href="index.html" data-l10n-id='common-back-home'>← 返回总排行榜</a></footer>
 </main>

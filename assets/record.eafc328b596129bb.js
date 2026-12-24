@@ -224,6 +224,103 @@
     };
   }
 
+  // --- shareable link: the sheet packed into a few bytes, base64url in the URL hash ---
+  // Short and not readable at a glance, but not encrypted: anyone can unpack a link.
+  // Bytes: version and play-time flag, date, currency, blinds, buy-in size, then each
+  // row's player, buy-ins, cash-out (and minutes while timed), and a check byte that
+  // catches cut or altered links. Values come back as typed, so an unfinished sheet
+  // travels too; PnL is always derived and never sent.
+  const SHEET_LIMITS = { text: 16384, rows: 60, value: 64 };
+  const SHEET_VERSION = 0x10, SHEET_TIMED = 1;
+  const DAY_ZERO = Date.UTC(2000, 0, 1), DAY = 86400000;
+  const checkByte = (bytes) => bytes.reduce((sum, byte) => (sum * 31 + byte) % 251, 7);
+
+  // Each kind turns its usual texts into a small number, and back.
+  const plainNumber = {
+    pack: (text) => (/^(?:0|[1-9]\d{0,14})$/.test(text) ? Number(text) : null),
+    unpack: String,
+  };
+  const dayNumber = {
+    pack(text) {
+      const days = /^\d{4}-\d\d-\d\d$/.test(text) ? (Date.parse(`${text}T00:00:00Z`) - DAY_ZERO) / DAY : NaN;
+      return days >= 0 && dayNumber.unpack(days) === text ? days : null;
+    },
+    unpack: (days) => new Date(DAY_ZERO + days * DAY).toISOString().slice(0, 10),
+  };
+  const currencyNumber = {
+    pack: (text) => (/^[A-Z]{3}$/.test(text) ? [...text].reduce((sum, c) => sum * 26 + c.charCodeAt(0) - 65, 0) : null),
+    unpack: (code) => String.fromCharCode(...[676, 26, 1].map((unit) => 65 + Math.floor(code / unit) % 26)),
+  };
+
+  function encodeSheet(sheet) {
+    const bytes = [SHEET_VERSION | (sheet.timed ? SHEET_TIMED : 0)];
+    const number = (value) => {
+      for (; value > 127; value = Math.floor(value / 128)) bytes.push(value % 128 + 128);
+      bytes.push(value);
+    };
+    const string = (text) => {
+      const encoded = new TextEncoder().encode(text);
+      number(encoded.length);
+      bytes.push(...encoded);
+    };
+    // Zero announces a text the kind cannot shorten, such as an empty or invalid field.
+    const field = (text, kind) => {
+      const value = kind.pack(text);
+      number(value === null ? 0 : value + 1);
+      if (value === null) string(text);
+    };
+    field(sheet.date, dayNumber);
+    field(sheet.currency, currencyNumber);
+    for (const text of [sheet.sb, sheet.bb, sheet.buyinBb]) field(text, plainNumber);
+    for (const row of sheet.rows) {
+      string(row.player);
+      for (const text of [row.buyins, row.cashout, ...(sheet.timed ? [row.minutes] : [])]) field(text, plainNumber);
+    }
+    bytes.push(checkByte(bytes));
+    const text = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+    // Never hand out a link that decodeSheet would refuse.
+    return sheet.rows.length <= SHEET_LIMITS.rows && text.length <= SHEET_LIMITS.text ? text : '';
+  }
+
+  /** Restore a sheet from `encodeSheet` output; null when the text is not a sheet. */
+  function decodeSheet(text) {
+    if (typeof text !== 'string' || text.length > SHEET_LIMITS.text || !/^[\w-]+$/.test(text)) return null;
+    try {
+      const bytes = Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+      const check = bytes.pop();
+      if (check !== checkByte(bytes) || (bytes[0] & ~SHEET_TIMED) !== SHEET_VERSION) return null;
+      const timed = Boolean(bytes[0] & SHEET_TIMED);
+      let at = 1;
+      const number = () => {
+        for (let value = 0, unit = 1; ; unit *= 128) {
+          const byte = bytes[at++];
+          value += (byte % 128) * unit;
+          if (!Number.isSafeInteger(value)) throw new Error('Bad number');
+          if (byte < 128) return value;
+        }
+      };
+      const string = () => {
+        const length = number();
+        if (at + length > bytes.length) throw new Error('Cut text');
+        const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(bytes.slice(at, at += length)));
+        if (value.length > SHEET_LIMITS.value) throw new Error('Long text');
+        return value;
+      };
+      const field = (kind) => {
+        const value = number();
+        return value ? kind.unpack(value - 1) : string();
+      };
+      const sheet = { date: field(dayNumber), currency: field(currencyNumber),
+        sb: field(plainNumber), bb: field(plainNumber), buyinBb: field(plainNumber), timed, rows: [] };
+      while (at < bytes.length) {
+        if (sheet.rows.length === SHEET_LIMITS.rows) return null;
+        const player = string(), buyins = field(plainNumber), cashout = field(plainNumber);
+        sheet.rows.push({ player, minutes: timed ? field(plainNumber) : '', buyins, cashout });
+      }
+      return sheet;
+    } catch { return null; }
+  }
+
   // --- result card: a JPG of the session for group chats ---
   // Needs a valid session header and every row valid, but never play time:
   // the card shows no minutes, so it works with "record play time" off.
@@ -445,7 +542,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { settle, playerKey, buyinPnl, checkSheet, errorsShown, errorView, cardReady, cardModel, cardFilename, renderCard };
+    module.exports = { settle, playerKey, buyinPnl, checkSheet, errorsShown, errorView, cardReady, cardModel, cardFilename, renderCard, encodeSheet, decodeSheet };
   }
   if (!root.document) return;
   const document = root.document;
@@ -465,6 +562,8 @@
   const copyJsonBtn = get('record-copy-json');
   const buyinAmount = get('record-buyin-amount');
   const resetBtn = get('record-reset');
+  const linkBtn = get('record-link-copy');
+  const linkNote = get('record-link-note');
   const addBtn = get('record-add-player');
   const validateBtn = get('record-validate');
   const jsonOutput = get('record-json');
@@ -567,6 +666,15 @@
       opt.value = p;
       opt.textContent = shown(p);
       if (p === player) opt.selected = true;
+      select.append(opt);
+    }
+    // A name from a link or an old draft that the roster lacks stays visible;
+    // checkSheet rejects it as unknown.
+    if (player && !playerList.includes(player)) {
+      const opt = document.createElement('option');
+      opt.value = player;
+      opt.textContent = shown(player);
+      opt.selected = true;
       select.append(opt);
     }
     if (!freePlayers) playerField.append(select);
@@ -855,31 +963,58 @@
   const DRAFT_KEY = freePlayers ? 'poker-stats-record-draft-typed' : 'poker-stats-record-draft';
   const DRAFT_FIELDS = { date: dateInput, currency: currencyInput, sb: sbInput, bb: bbInput, buyinBb: buyinInput };
 
-  function saveDraft() {
-    const draft = { version: 2, timed: timeInput.checked, rows: [] };
-    for (const [key, input] of Object.entries(DRAFT_FIELDS)) draft[key] = input.value;
-    for (const row of rows.children) {
-      const value = (role) => row.querySelector(`[data-record-role="${role}"]`).value;
-      draft.rows.push({
-        player: value('player'), minutes: value('minutes'), buyins: value('buyins'), cashout: value('cashout'),
-      });
-    }
-    try { root.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* Private mode may block storage. */ }
+  // The hash is `#s=…` here, or `#/record.html#s=…` inside the single-file
+  // shell, which owns the top-level hash and exposes it to this frame.
+  const SHEET_PREFIX = 's=';
+  const shell = (() => {
+    try { return root.parent && root.parent !== root ? root.parent.PokerStandaloneView || null : null; } catch { return null; }
+  })();
+  // True while showing someone else's link: this browser's own draft is then left alone.
+  let linked = false;
+
+  function readSheetHash() {
+    const hash = shell ? shell.read() : String(root.location?.hash || '').replace(/^#/, '');
+    return hash.startsWith(SHEET_PREFIX) ? hash.slice(SHEET_PREFIX.length) : '';
   }
 
-  function loadDraft() {
+  function writeSheetHash(text) {
+    const anchor = text ? SHEET_PREFIX + text : '';
+    if (shell) { shell.write(anchor); return; }
+    const { location, history } = root;
+    if (!location || !history?.replaceState) return;
+    try { history.replaceState(history.state, '', anchor ? `#${anchor}` : `${location.pathname}${location.search}`); } catch { /* unsupported URL */ }
+  }
+
+  function saveDraft() {
+    const { date, currency, sb, bb, buyinBb, timed, rows: entries } = readSheet();
+    const sheet = { version: 2, date, currency, sb, bb, buyinBb, timed, rows: entries };
+    writeSheetHash(encodeSheet(sheet));
+    if (linked) return;
+    try { root.localStorage.setItem(DRAFT_KEY, JSON.stringify(sheet)); } catch { /* Private mode may block storage. */ }
+  }
+
+  function readDraft() {
     let draft;
-    try { draft = JSON.parse(root.localStorage.getItem(DRAFT_KEY)); } catch { return false; }
+    try { draft = JSON.parse(root.localStorage.getItem(DRAFT_KEY)); } catch { return null; }
     const text = (value) => (typeof value === 'string' ? value : '');
     // Version 1 drafts kept a typed PnL; it is now always derived, so it is dropped.
-    if (!draft || ![1, 2].includes(draft.version) || !Array.isArray(draft.rows)) return false;
-    for (const [key, input] of Object.entries(DRAFT_FIELDS)) input.value = text(draft[key]);
-    timeInput.checked = draft.timed === true;
-    for (const row of draft.rows) {
-      if (!row || typeof row !== 'object') continue;
-      createRow(text(row.player), text(row.minutes), text(row.buyins), text(row.cashout));
+    if (!draft || ![1, 2].includes(draft.version) || !Array.isArray(draft.rows)) return null;
+    const sheet = { timed: draft.timed === true };
+    for (const key of Object.keys(DRAFT_FIELDS)) sheet[key] = text(draft[key]);
+    sheet.rows = draft.rows.filter((row) => row && typeof row === 'object').map((row) => ({
+      player: text(row.player), minutes: text(row.minutes), buyins: text(row.buyins), cashout: text(row.cashout),
+    }));
+    return sheet;
+  }
+
+  function fillSheet(sheet) {
+    for (const [key, input] of Object.entries(DRAFT_FIELDS)) input.value = sheet[key];
+    timeInput.checked = sheet.timed;
+    for (const row of sheet.rows) {
+      // Names typed on the redacted site match the roster as records do.
+      const known = playerList.includes(playerKey(row.player)) ? playerKey(row.player) : row.player;
+      createRow(known, row.minutes, row.buyins, row.cashout);
     }
-    return true;
   }
 
   function clearDraft() {
@@ -927,6 +1062,21 @@
   });
   i18n?.subscribe(() => { fillFromBuyins(); refresh('language'); });
 
+  let linkTimer;
+  linkBtn.addEventListener('click', async () => {
+    saveDraft();
+    let key = 'record-settle-copied';
+    try {
+      if (!readSheetHash()) throw new Error('The sheet does not fit in a link');
+      await root.navigator.clipboard.writeText((shell ? root.parent : root).location.href);
+    } catch {
+      key = 'record-link-failed';
+    }
+    linkBtn.textContent = t(key);
+    clearTimeout(linkTimer);
+    linkTimer = setTimeout(() => { linkBtn.textContent = t('record-link-copy'); }, 2500);
+  });
+
   // Clearing takes a second click, so a stray tap cannot wipe a session.
   let resetTimer;
   resetBtn.addEventListener('click', () => {
@@ -943,19 +1093,10 @@
     clearTimeout(resetTimer);
     delete resetBtn.dataset.armed;
     resetBtn.textContent = t('record-reset');
-    clearDraft();
-    rows.replaceChildren();
-    dateInput.value = today;
-    currencyInput.value = 'SGD';
-    sbInput.value = '1';
-    bbInput.value = '2';
-    buyinInput.value = '';
-    timeInput.checked = false;
+    if (!linked) clearDraft();
+    writeSheetHash('');
+    clearSheet();
     seedRows();
-    jsonOutput.textContent = '';
-    jsonOutput.removeAttribute('data-invalid');
-    statusEl.textContent = '';
-    statusEl.classList.remove('record-status-error', 'record-status-warn', 'record-status-ok');
     afterLoad('reset');
   });
 
@@ -973,6 +1114,20 @@
     }
   }
 
+  function clearSheet() {
+    rows.replaceChildren();
+    dateInput.value = today;
+    currencyInput.value = 'SGD';
+    sbInput.value = '1';
+    bbInput.value = '2';
+    buyinInput.value = '';
+    timeInput.checked = false;
+    jsonOutput.textContent = '';
+    jsonOutput.removeAttribute('data-invalid');
+    statusEl.textContent = '';
+    statusEl.classList.remove('record-status-error', 'record-status-warn', 'record-status-ok');
+  }
+
   function afterLoad(event) {
     applyTimed();
     fillFromBuyins();
@@ -980,11 +1135,24 @@
     refresh(event);
   }
 
-  if (loadDraft()) {
+  // A link wins over the draft. It is someone else's unless it repeats the draft
+  // (a refresh of one's own sheet) or there is no draft to protect.
+  function openSheet() {
+    const draft = readDraft();
+    const text = readSheetHash();
+    const shared = decodeSheet(text);
+    linked = Boolean(shared && draft && encodeSheet(draft) !== text);
+    const sheet = linked ? shared : draft || shared;
+    clearSheet();
+    if (sheet) fillSheet(sheet);
     if (!rows.children.length) seedRows();
-    statusEl.textContent = t('record-draft-restored');
-  } else {
-    seedRows();
+    if (draft && !linked) statusEl.textContent = t('record-draft-restored');
+    // Without a draft the link's sheet becomes this browser's own; a kept draft gets its link back.
+    if (sheet && !linked) saveDraft();
+    linkNote.hidden = !linked;
+    afterLoad('load');
   }
-  afterLoad('load');
+  root.addEventListener?.('hashchange', openSheet);
+  root.addEventListener?.('poker:viewchange', openSheet);
+  openSheet();
 })(typeof window !== 'undefined' ? window : globalThis);

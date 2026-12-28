@@ -7,13 +7,15 @@
   // Exact minimum transfers are found by splitting players into the most zero-sum
   // groups (each group of k players then needs k - 1 transfers). The subset search
   // is exponential, so larger tables fall back to one group (at most n - 1).
-  // Inside a group every loser pays exactly once; winners then settle the
-  // differences among themselves, which keeps each group at k - 1 transfers.
+  // Inside a group every loser pays exactly once and only the biggest winner pays
+  // anything on, which keeps each group at k - 1 transfers. Among equally short
+  // splits, the one that puts this extra work on the bigger winners is used.
   const EXACT_LIMIT = 16;
   // Names show in capitals (`display_name` in src/model.rs); inputs and the JSON keep what was entered.
   const shown = (name) => String(name).toUpperCase();
   const byPlayer = (a, b) => (a.player < b.player ? -1 : a.player > b.player ? 1 : 0);
-  const abs = value => (value < 0n ? -value : value);
+  // Biggest amount first, so winners by rank and then losers from the smallest loss.
+  const byAmount = (a, b) => (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : byPlayer(a, b));
 
   function zeroSumGroups(items) {
     const full = (1 << items.length) - 1;
@@ -27,54 +29,47 @@
       for (let rest = mask; rest; rest &= rest - 1) most = Math.max(most, best[mask ^ (rest & -rest)]);
       best[mask] = most + (sums[mask] === 0n ? 1 : 0);
     }
-    // Remove one player at a time along an optimal chain; whenever the players
-    // still remaining sum to zero, the players removed since the last cut form a group.
-    const groups = [];
-    let current = [];
-    for (let mask = full; mask;) {
-      const here = best[mask] - (sums[mask] === 0n ? 1 : 0);
-      let bit = mask & -mask;
-      for (let rest = mask; rest; rest &= rest - 1) {
-        if (best[mask ^ (rest & -rest)] === here) { bit = rest & -rest; break; }
+    // Items are ranked, so the lowest bit is the biggest winner left. Give that
+    // winner the group with the most other winners, then the next one, and so on.
+    const plans = new Map([[0, { groups: [], extra: [] }]]);
+    const winners = mask => { let count = 0; for (; mask && items[31 - Math.clz32(mask & -mask)].amount > 0n; mask &= mask - 1) count += 1; return count; };
+    const heavier = (a, b) => { const index = a.findIndex((value, at) => value !== b[at]); return index >= 0 && a[index] > b[index]; };
+    function plan(mask) {
+      if (plans.has(mask)) return plans.get(mask);
+      const top = mask & -mask, others = mask ^ top;
+      let chosen = null;
+      for (let rest = others; ; rest = (rest - 1) & others) {
+        // `rest` stays for later groups; the biggest winner's group is everything else.
+        if (sums[rest] === 0n && best[rest] === best[mask] - 1) {
+          const extra = new Array(items.length).fill(0), after = plan(rest);
+          after.extra.forEach((value, at) => { extra[at] = value; });
+          extra[31 - Math.clz32(top)] = winners(mask ^ rest) - 1;
+          if (!chosen || heavier(extra, chosen.extra)) chosen = { groups: [mask ^ rest, ...after.groups], extra };
+        }
+        if (!rest) break;
       }
-      current.push(items[31 - Math.clz32(bit)]);
-      mask ^= bit;
-      if (sums[mask] === 0n) { groups.push(current); current = []; }
+      plans.set(mask, chosen);
+      return chosen;
     }
-    return groups;
+    return plan(full).groups.map(mask => items.filter((_, index) => mask & (1 << index)));
   }
 
-  function greedyTransfers(group) {
-    const order = (a, b) => (abs(b.amount) > abs(a.amount) ? 1 : abs(b.amount) < abs(a.amount) ? -1 : byPlayer(a, b));
-    const creditors = group.filter(item => item.amount > 0n).map(item => ({ ...item }));
-    const debtors = group.filter(item => item.amount < 0n).map(item => ({ ...item }));
-    const transfers = [];
-    while (creditors.length && debtors.length) {
-      creditors.sort(order);
-      debtors.sort(order);
-      const [creditor] = creditors, [debtor] = debtors;
-      const amount = creditor.amount < -debtor.amount ? creditor.amount : -debtor.amount;
-      transfers.push({ from: debtor.player, to: creditor.player, amount });
-      creditor.amount -= amount;
-      debtor.amount += amount;
-      if (creditor.amount === 0n) creditors.shift();
-      if (debtor.amount === 0n) debtors.shift();
-    }
-    return transfers;
-  }
-
-  // Losers (largest first) each pay their whole debt to the winner still owed the most.
-  // A winner who received more than they won forwards the surplus to other winners.
+  // Losers (largest first) each pay their whole debt to a smaller winner whose win
+  // still has room for it, otherwise to the biggest winner, who then pays the
+  // smaller winners whatever they still lack.
   function loserOnceTransfers(group) {
-    const order = (a, b) => (abs(b.amount) > abs(a.amount) ? 1 : abs(b.amount) < abs(a.amount) ? -1 : byPlayer(a, b));
-    const winners = group.filter(item => item.amount > 0n).map(item => ({ ...item })).sort(byPlayer);
-    const losers = group.filter(item => item.amount < 0n).sort(order);
+    const [top, ...others] = group.filter(item => item.amount > 0n).sort(byAmount).map(item => ({ ...item }));
+    const losers = group.filter(item => item.amount < 0n).sort((a, b) => (a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : byPlayer(a, b)));
     const payments = losers.map(loser => {
-      const winner = winners.reduce((most, item) => (item.amount > most.amount ? item : most));
-      winner.amount += loser.amount;
-      return { from: loser.player, to: winner.player, amount: -loser.amount };
+      const amount = -loser.amount;
+      // The tightest fit leaves the most room for the next losers.
+      const winner = others.filter(item => item.amount >= amount).at(-1) || top;
+      winner.amount -= amount;
+      others.sort(byAmount);
+      return { from: loser.player, to: winner.player, amount };
     });
-    return { payments, forwards: greedyTransfers(winners.filter(item => item.amount !== 0n)) };
+    const forwards = others.filter(item => item.amount > 0n).map(item => ({ from: top.player, to: item.player, amount: item.amount }));
+    return { payments, forwards };
   }
 
   /** Settle one session: `net` is the recorded sum; `transfers` is null unless it is zero. */
@@ -82,11 +77,12 @@
     const balances = results.map(({ player, pnl }) => ({ player, amount: BigInt(pnl) }));
     const net = balances.reduce((sum, item) => sum + item.amount, 0n);
     if (net !== 0n) return { net, transfers: null };
-    const active = balances.filter(item => item.amount !== 0n).sort(byPlayer);
+    const active = balances.filter(item => item.amount !== 0n).sort(byAmount);
+    if (!active.length) return { net, transfers: [] };
     const groups = active.length <= EXACT_LIMIT ? zeroSumGroups(active) : [active];
     const settled = groups.map(loserOnceTransfers);
     const sorted = list => list.sort((a, b) => byPlayer({ player: a.from }, { player: b.from }) || byPlayer({ player: a.to }, { player: b.to }));
-    // Losers' single payments come first, then any forwarding between winners.
+    // Losers' single payments come first, then what the biggest winners pay on.
     const transfers = [...sorted(settled.flatMap(s => s.payments)), ...sorted(settled.flatMap(s => s.forwards))];
     return { net, transfers };
   }

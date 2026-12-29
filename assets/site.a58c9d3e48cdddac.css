@@ -81,6 +81,7 @@
     .table-scroll { overflow-x: auto; scrollbar-color: #4a4235 #12110e; scrollbar-width: thin; }
     table { border-collapse: collapse; width: 100%; font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     #stats-table { min-width: 1060px; }
+    #stats-table:has(#bb-drawdown-heading:not([hidden])) th, #stats-table:has(#bb-drawdown-heading:not([hidden])) td { padding-inline: 13px; }
     #stats-table.bb-only { min-width: 680px; }
     th { padding: 18px 20px; text-align: right; color: #9a9184; background: #1a1712; font-size: 14px; font-weight: 500; }
     td { padding: 20px; text-align: right; border-top: 1px solid #2a2620; }

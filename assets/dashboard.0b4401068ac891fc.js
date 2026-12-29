@@ -41,7 +41,9 @@
     const compare = (a, b) => {
       if (grouped && a.currency !== b.currency) return a.currency.localeCompare(b.currency);
       let left, right;
-      if (sortBy === 'hourly') {
+      if (sortBy === 'drawdown' || sortBy === 'bb_drawdown') {
+        left = a[sortBy]; right = b[sortBy];
+      } else if (sortBy === 'hourly') {
         left = a.amount * BigInt(b.played_minutes);
         right = b.amount * BigInt(a.played_minutes);
       } else if (sortBy === 'bb' || sortBy === 'bb_hourly') {
@@ -115,6 +117,10 @@
     }
     return convertedRanking(stats, target, inputs, sortBy);
   }
+
+  // Rank rows by current drawdown, deepest first; copies, so other ranks stay as they are.
+  const DRAWDOWN_SORTS = ['bb_drawdown', 'drawdown'];
+  const drawdownRanking = (rows, sortBy) => rankRows(rows.map(row => ({ ...row })), sortBy);
 
   // Advanced filter: conditions joined by AND/OR, where AND binds tighter than OR
   // (A and B or C = (A and B) or C). Numbers compare exactly against what the table
@@ -215,7 +221,7 @@
   // hash as `view=` + base64url(UTF-8 JSON). Defaults are omitted; decoding keeps
   // only known values, so a stale or hand-edited link degrades to the defaults.
   const VIEW_VERSION = 1;
-  const VIEW_SORTS = ['bb', 'bb_hourly', 'pnl', 'hourly'];
+  const VIEW_SORTS = ['bb', 'bb_hourly', 'pnl', 'hourly', ...DRAWDOWN_SORTS];
   const VIEW_SCOPES = ['converted', 'selected'];
   const VIEW_LIMITS = { text: 16384, depth: 8, items: 200, value: 64 };
   const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -313,7 +319,7 @@
     return { currency, scope, sort, player, rates, filter: items(data.f, 1) };
   }
 
-  const api = { parseRate, convertedRanking, rawRanking, bbRanking, selectRanking, amountText, hourlyText, fixedFraction,
+  const api = { parseRate, convertedRanking, rawRanking, bbRanking, selectRanking, drawdownRanking, amountText, hourlyText, fixedFraction,
     advancedFilter, FILTER_FIELDS, FILTER_NUMBER_OPS, encodeView, decodeView };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (!root.document) return;
@@ -344,6 +350,8 @@
   const movingRows = new Map();
   let rankingReady = false;
   let currentRows = [];
+  // The same rows ranked by results: a deep drawdown never earns a podium or poster place.
+  let resultRows = [];
   const ratesByTarget = new Map();
   const currencies = [...new Set(stats.map(stat => stat.currency))].sort();
   const zero = value => Number(value) === 0;
@@ -353,6 +361,9 @@
   const profile = root.PokerPlayerProfile?.attach({ document, i18n,
     getContext: () => ({ target: currency.value, scope: scope.value, rates: ratesByTarget.get(currency.value) || {} }),
   });
+
+  // Drawdowns need the session history, which only the full site embeds.
+  if (!profile) for (const option of [...sort.options]) if (DRAWDOWN_SORTS.includes(option.value)) option.remove();
 
   function stopRowMotion() {
     for (const [row, animation] of movingRows) {
@@ -744,6 +755,10 @@
         textCell(row, ratio(record.pnl_bb * 60 / record.played_minutes), bbTone);
       }
       intervalCell(row, record.player_id);
+      if (profile) {
+        if (!bbOnly) textCell(row, i18n.number(scope.value === 'converted' ? fixedFraction(record.drawdown, RATE_ONE) : String(record.drawdown / RATE_ONE)), record.drawdown > 0n ? 'loss' : '');
+        textCell(row, i18n.number(record.bb_drawdown.toFixed(2)), record.bb_drawdown > 0 ? 'loss' : '');
+      }
       fragment.append(row);
     }
     body.replaceChildren(fragment);
@@ -897,15 +912,25 @@
     const target = currency.value;
     const selectedOnly = target && scope.value === 'selected';
     const rates = ratesByTarget.get(target) || {};
-    const result = selectRanking(stats, target, scope.value, rates, sort.value);
-    currentRows = result.rows;
+    const byDrawdown = DRAWDOWN_SORTS.includes(sort.value);
+    const result = selectRanking(stats, target, scope.value, rates, byDrawdown ? defaultSort(target) : sort.value);
+    if (profile && result.rows.length) {
+      const drawdowns = profile.drawdowns(target, scope.value, rates);
+      for (const row of result.rows) {
+        const own = drawdowns.get(row.player_id);
+        row.bb_drawdown = own?.bb ?? 0;
+        row.drawdown = own?.amount ?? 0n;
+      }
+    }
+    resultRows = result.rows;
+    currentRows = byDrawdown ? drawdownRanking(resultRows, sort.value) : resultRows;
     for (const input of rateFields.querySelectorAll('input')) {
       let message = '';
       try { parseRate(input.value); } catch (error) { message = t(error.message, { digits: RATE_DIGITS }); }
       input.setCustomValidity(message);
       input.setAttribute('aria-invalid', String(!!message));
     }
-    const before = renderRows(result.rows);
+    const before = renderRows(currentRows);
     const empty = document.getElementById('stats-empty');
     empty.hidden = !!body.children.length;
     empty.textContent = t(result.missing.length ? 'home-rates-pending' : 'common-empty');
@@ -920,6 +945,11 @@
       : t('home-description-bb');
     document.getElementById('pnl-heading').textContent = t('common-pnl-unit', { unit: target || 'BB' });
     document.getElementById('hourly-heading').textContent = t('common-hourly', { unit: target || 'BB' });
+    for (const [id, unit, shown] of [['drawdown-heading', target, target], ['bb-drawdown-heading', 'BB', true]]) {
+      const heading = document.getElementById(id);
+      heading.hidden = !profile || !shown;
+      heading.textContent = heading.hidden ? '' : t('common-drawdown-unit', { unit });
+    }
     for (const id of ['currency-heading', 'bb-heading', 'bb-hourly-heading']) {
       document.getElementById(id).hidden = !target;
     }
@@ -932,20 +962,21 @@
     const intervalNote = t('common-bb-interval-note', { min: intervalData.min_sessions });
     document.getElementById('bb-interval-heading').title = intervalNote;
     document.getElementById('ranking-note').textContent += ` ${intervalNote}`;
+    if (profile) document.getElementById('ranking-note').textContent += ` ${t('home-note-drawdown')}`;
     renderFilterStatus();
     writeViewHash(encodeView(currentView()));
     animateRows(before);
     profile?.refresh();
-    renderPodium(filtered(currentRows));
+    renderPodium(filtered(resultRows));
   }
 
   function renderRateFields() {
     const target = currency.value;
     const convert = target && scope.value === 'converted';
     for (const option of sort.options) {
-      option.disabled = !target && (option.value === 'pnl' || option.value === 'hourly');
+      option.disabled = !target && ['pnl', 'hourly', 'drawdown'].includes(option.value);
     }
-    if (!target && sort.selectedOptions[0].disabled) sort.value = sort.value === 'hourly' ? 'bb_hourly' : 'bb';
+    if (!target && sort.selectedOptions[0].disabled) sort.value = { hourly: 'bb_hourly', drawdown: 'bb_drawdown' }[sort.value] || 'bb';
     scope.disabled = !target;
     rateFields.replaceChildren();
     ratePanel.hidden = !convert;
@@ -1010,7 +1041,8 @@
       || { currency: '', scope: 'converted', sort: 'bb', player: '', rates: Object.create(null), filter: [] };
     currency.value = view.currency;
     scope.value = view.scope;
-    sort.value = view.sort;
+    // A drawdown link opened where there is no history falls back to the usual order.
+    sort.value = !profile && DRAWDOWN_SORTS.includes(view.sort) ? defaultSort(view.currency) : view.sort;
     player.value = view.player;
     if (view.currency && view.scope === 'converted') ratesByTarget.set(view.currency, view.rates);
     filterConditions.splice(0, filterConditions.length, ...view.filter);
@@ -1039,7 +1071,7 @@
 
   // Ranking poster download
   posterBtn?.addEventListener('click', async () => {
-    if (!currentRows.length) return;
+    if (!resultRows.length) return;
     const poster = root.PokerRankingPoster;
     if (!poster) return;
     const target = currency.value;
@@ -1049,7 +1081,7 @@
       rates: ratesByTarget.get(target) || {},
     };
     const converted = target && scope.value === 'converted';
-    const posterRows = currentRows.map(row => {
+    const posterRows = resultRows.map(row => {
       const out = {
         rank: row.rank,
         player_id: row.player_id,

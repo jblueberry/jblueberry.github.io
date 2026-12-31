@@ -26,18 +26,22 @@
     main { max-width: 1520px; margin: auto; padding: 30px 40px; }
     a { color: inherit; text-decoration: none; }
     a:hover { color: var(--gold); }
-    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 24px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
-    .brand-link { display: grid; grid-template-columns: 48px minmax(0, auto); column-gap: 14px; row-gap: 3px; min-width: 0; }
+    /* Spare width goes after the brand; what does not fit wraps to the right, language and theme together. */
+    .header-tools { display: flex; align-items: center; gap: 14px; }
+    header { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 14px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+    .brand-link { margin-right: auto; display: grid; grid-template-columns: 48px minmax(0, auto); column-gap: 14px; row-gap: 3px; min-width: 0; }
     .brand-link::before { content: "♠"; grid-row: 1 / 3; display: grid; place-items: center; width: 48px; height: 54px; border: 1px solid #6b5d3a; border-radius: 12px; color: var(--gold); background: #1a1712; font: 30px Georgia, serif; }
     .brand { grid-column: 2; font: 500 clamp(22px, 2.2vw, 30px) Georgia, serif; line-height: 1.3; letter-spacing: -.6px; overflow-wrap: anywhere; }
     .brand-at { color: var(--gold); }
     .brand-link .label { grid-column: 2; font-size: 11px; letter-spacing: 2.3px; }
     .label { font-size: 13px; letter-spacing: 1.5px; color: var(--muted); }
-    nav { display: flex; gap: 12px; margin-left: auto; font-size: 15px; }
-    nav a { padding: 10px 14px; border-radius: 7px; color: #b0a89a; }
+    nav { display: flex; gap: 2px; font-size: 15px; }
+    nav a { padding: 10px 11px; white-space: nowrap; border-radius: 7px; color: #b0a89a; }
     header nav a[aria-current] { color: var(--ink); background: #231f18; }
     nav a:hover { background: #231f18; color: var(--gold); }
     .badge { flex-shrink: 0; border: 1px solid #3a3328; border-radius: 30px; padding: 8px 14px; color: #b0a89a; font-size: 13px; }
+    /* The full site's many tabs need the room more than this decorative note does. */
+    header:has(nav a:nth-child(7)) .badge { display: none; }
     .badge::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 9px; border-radius: 50%; background: var(--green); }
     .theme-toggle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-height: 44px; padding: 9px 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
     .theme-toggle:hover { border-color: var(--gold); color: var(--gold); }
@@ -998,7 +1002,8 @@
   header .badge { display: none; }
   header .language-control { min-width: 0; max-width: 34vw; min-height: 38px; gap: 6px; padding: 7px 9px; font-size: 13px; }
   header .language-control > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  header > .theme-toggle { min-height: 38px; margin: 0; padding: 7px 10px; font-size: 13px; white-space: nowrap; }
+  .header-tools { display: contents; }
+  header .theme-toggle { min-height: 38px; margin: 0; padding: 7px 10px; font-size: 13px; white-space: nowrap; }
   header nav { grid-column: 1 / -1; order: 1; display: flex; flex-wrap: nowrap; width: 100%; gap: 2px; margin: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--line); border-radius: 10px; }
   header nav::-webkit-scrollbar { display: none; }
   header nav a { flex: 1 0 auto; display: grid; place-items: center; min-height: 38px; padding: 6px 10px; font-size: 13.5px; text-align: center; white-space: nowrap; }

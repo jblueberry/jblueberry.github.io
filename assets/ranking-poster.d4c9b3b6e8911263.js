@@ -61,10 +61,13 @@
           t('poster-rate', { source, target: unit, rate: i18n.number(rate) })
         )
       : [];
+    // The page's words for its win/loss ratio column: label, note and what stands for none.
+    const winLoss = context.ratio || null;
+    const notes = winLoss ? [...rateNotes, winLoss.note] : rateNotes;
 
     // Compute date range from dashboard data if available, else skip
     // (we don't have sessions here; caller can pass it)
-    return { title, scopeNote, rateNotes, bbMode, rows, unit, converted };
+    return { title, scopeNote, rateNotes, notes, winLoss, bbMode, rows, unit, converted };
   }
 
   function filename(data) {
@@ -106,6 +109,17 @@
           { key: 'bb_hourly', label: 'BB / ' + t('common-hourly', { unit: 'BB' }), width: 110, align: 'right' },
         ];
 
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = 1; tmpCanvas.height = 1;
+    const tmpCtx = tmpCanvas.getContext('2d');
+    if (data.winLoss) {
+      // Its name varies a lot in length between languages.
+      const { label, none } = data.winLoss;
+      tmpCtx.font = font(16, 500);
+      const widest = Math.max(...[label, none].map(word => tmpCtx.measureText(word).width));
+      columns.push({ key: 'win_loss', label, width: Math.max(100, Math.ceil(widest) + 28), align: 'right' });
+    }
+
     const colTotal = columns.reduce((sum, c) => sum + c.width, 0);
     const marginX = 40;
     const marginY = 32;
@@ -127,11 +141,6 @@
       return null;
     };
 
-    // First pass: create a small canvas to measure
-    const tmpCanvas = document.createElement('canvas');
-    tmpCanvas.width = 1; tmpCanvas.height = 1;
-    const tmpCtx = tmpCanvas.getContext('2d');
-
     function measureLines(text, size, width) {
       tmpCtx.font = font(size);
       return wrap(tmpCtx, text, width);
@@ -142,7 +151,7 @@
     const titleH = titleLines.length * (H1_SIZE * 1.3);
     const scopeLines = measureLines(data.scopeNote, BODY_SIZE, innerW - marginX * 2);
     const scopeH = scopeLines.length * (BODY_SIZE * 1.4);
-    const rateLines = data.rateNotes.flatMap(n => measureLines(n, FOOTER_SIZE, innerW - marginX * 2));
+    const rateLines = data.notes.flatMap(n => measureLines(n, FOOTER_SIZE, innerW - marginX * 2 - 48));
     const ratesH = rateLines.length * (FOOTER_SIZE * 1.4);
 
     const heroTotal = Math.max(HERO_H, 60 + titleH + 12 + scopeH + (ratesH ? 12 + ratesH : 0));
@@ -217,7 +226,7 @@
     // Scope note
     text(data.scopeNote, marginX + 24, heroTop + 56 + titleH + 8, BODY_SIZE, innerW - marginX * 2 - 48, '#a6bca9', BODY_SIZE * 1.4);
 
-    // FX notes
+    // FX and column notes
     if (rateLines.length) {
       let ry = heroTop + 56 + titleH + 8 + scopeH + 8;
       for (const rl of rateLines) {
@@ -300,6 +309,8 @@
           ratio(row.pnl_bb * 60 / row.played_minutes),
         ];
       }
+
+      if (data.winLoss) values.push(row.win_loss == null ? data.winLoss.none : ratio(row.win_loss));
 
       cx = marginX;
       for (let ci = 0; ci < columns.length; ci++) {

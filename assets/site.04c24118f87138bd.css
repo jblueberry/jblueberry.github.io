@@ -6,7 +6,7 @@
       --line: #2a2620;
       --surface: #12110e;
       --gold: #e8c76e;
-      --green: #e8c76e;
+      --green: #7fcf95;
       --red: #e8826e;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
       font-size: 16px;
@@ -385,7 +385,6 @@
 .replay-place-3 .replay-medal { color: #cfa782; }
 .replay-podium-name { display: block; font-size: 23px; font-weight: 500; margin-top: 12px; overflow-wrap: anywhere; }
 .replay-podium-profit { margin: 5px 0 10px; font-size: clamp(20px, 2.4vw, 30px); font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.5px; overflow-wrap: anywhere; }
-.replay-place-1 .replay-podium-profit.gain { color: var(--gold); }
 .replay-podium-detail { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .replay-tied-detail + .replay-tied-detail { margin-top: 3px; }
 .replay-starting { display: grid; place-items: center; width: 100%; min-height: 166px; border: 1px dashed #6e634280; border-radius: 12px; color: var(--gold); font-size: 20px; padding: 24px; background: radial-gradient(ellipse at 50% 100%, #d7bd850b, transparent); }
@@ -574,7 +573,7 @@
 [data-theme="light"] .live-warning { background: #fcf0d8; border-color: #c6a263; color: #785218; }
 
 /* The daily chart uses the page palette and stays readable on narrow screens. */
-.heatmap { margin-top: 28px; --heat-empty: #1a1612; --heat-even: #4a4235; --heat-gain-1: #3a2a12; --heat-gain-2: #6b4f1f; --heat-gain-3: #a67f35; --heat-gain-4: #e8c76e; --heat-loss-1: #3a1a14; --heat-loss-2: #5c2a20; --heat-loss-3: #913e32; --heat-loss-4: #e8826e; }
+.heatmap { margin-top: 28px; --heat-empty: #1a1612; --heat-even: #4a4235; --heat-gain-1: #17301f; --heat-gain-2: #27563a; --heat-gain-3: #469063; --heat-gain-4: #7fcf95; --heat-loss-1: #3a1a14; --heat-loss-2: #5c2a20; --heat-loss-3: #913e32; --heat-loss-4: #e8826e; }
 .heatmap-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 22px; padding: 28px; background: radial-gradient(ellipse at 0 0, #275c3b30, transparent 65%); }
 .heatmap-heading .label { color: var(--gold); font-size: 11px; letter-spacing: 2px; }
 .heatmap-heading h2 { margin-top: 8px; }

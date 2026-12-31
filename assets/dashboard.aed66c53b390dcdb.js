@@ -362,6 +362,13 @@
     getContext: () => ({ target: currency.value, scope: scope.value, rates: ratesByTarget.get(currency.value) || {} }),
   });
 
+  // Win/loss ratios: worked out from the history in the chosen unit, or the few BB
+  // ones over every currency that the redacted page publishes.
+  const publishedRatios = !profile && intervalData.win_loss ? new Map(Object.entries(intervalData.win_loss)) : null;
+  const ratioText = target => profile
+    ? { label: t('common-win-loss-ratio'), note: t('common-win-loss-note', { unit: target || 'BB' }), none: '—' }
+    : publishedRatios && { label: t('common-win-loss-ratio-bb'), note: t('common-win-loss-note-bb'), none: t('common-bb-interval-few') };
+
   // Drawdowns need the session history, which only the full site embeds.
   if (!profile) for (const option of [...sort.options]) if (DRAWDOWN_SORTS.includes(option.value)) option.remove();
 
@@ -701,10 +708,12 @@
   }
 
   // The interval covers the same sessions as the row's BB: one currency only when
-  // the scope is limited to it, otherwise every currency.
+  // the scope is limited to it, otherwise every currency. With session history it is
+  // in the chosen currency; the redacted page only has the BB bounds.
+  let moneyIntervals = null;
   function intervalCell(row, playerId) {
     const only = currency.value && scope.value === 'selected' ? currency.value : '';
-    const interval = intervals.get(`${only}\u0000${playerId}`);
+    const interval = moneyIntervals ? moneyIntervals.get(playerId) : intervals.get(`${only}\u0000${playerId}`);
     if (!interval) return textCell(row, t('common-bb-interval-few'), 'bb-interval interval-few');
     const verdict = interval.low > 0 ? 'winner' : interval.high < 0 ? 'loser' : 'unclear';
     const tone = { winner: 'gain', loser: 'loss', unclear: 'interval-unclear' }[verdict];
@@ -721,6 +730,7 @@
     const before = rowPositions();
     const existing = new Map(Array.from(body.children, row => [row.dataset.player, row]));
     const bbOnly = !currency.value;
+    const ratios = ratioText(currency.value);
     const fragment = document.createDocumentFragment();
     const base = filtered(rows);
     const result = advancedFilter(base, filterConditions, { money: !!currency.value, stats });
@@ -755,6 +765,7 @@
         textCell(row, ratio(record.pnl_bb * 60 / record.played_minutes), bbTone);
       }
       intervalCell(row, record.player_id);
+      if (ratios) textCell(row, record.win_loss === null ? ratios.none : i18n.number(record.win_loss.toFixed(2)), record.win_loss === null && publishedRatios ? 'bb-interval interval-few' : '');
       if (profile) {
         if (!bbOnly) textCell(row, i18n.number(scope.value === 'converted' ? fixedFraction(record.drawdown, RATE_ONE) : String(record.drawdown / RATE_ONE)), record.drawdown > 0n ? 'loss' : '');
         textCell(row, i18n.number(record.bb_drawdown.toFixed(2)), record.bb_drawdown > 0 ? 'loss' : '');
@@ -914,6 +925,7 @@
     const rates = ratesByTarget.get(target) || {};
     const byDrawdown = DRAWDOWN_SORTS.includes(sort.value);
     const result = selectRanking(stats, target, scope.value, rates, byDrawdown ? defaultSort(target) : sort.value);
+    moneyIntervals = profile && target ? profile.hourlyIntervals(target, scope.value, rates, intervalData.min_sessions) : null;
     if (profile && result.rows.length) {
       const drawdowns = profile.drawdowns(target, scope.value, rates);
       for (const row of result.rows) {
@@ -922,6 +934,8 @@
         row.drawdown = own?.amount ?? 0n;
       }
     }
+    const ratios = publishedRatios || profile?.winLossRatios(target, scope.value, rates);
+    if (ratios) for (const row of result.rows) row.win_loss = ratios.get(row.player_id) ?? null;
     resultRows = result.rows;
     currentRows = byDrawdown ? drawdownRanking(resultRows, sort.value) : resultRows;
     for (const input of rateFields.querySelectorAll('input')) {
@@ -950,6 +964,11 @@
       heading.hidden = !profile || !shown;
       heading.textContent = heading.hidden ? '' : t('common-drawdown-unit', { unit });
     }
+    const ratioHeading = document.getElementById('win-loss-heading');
+    const ratioWords = ratioText(target);
+    ratioHeading.hidden = !ratioWords;
+    ratioHeading.textContent = ratioWords?.label || '';
+    ratioHeading.title = ratioWords?.note || '';
     for (const id of ['currency-heading', 'bb-heading', 'bb-hourly-heading']) {
       document.getElementById(id).hidden = !target;
     }
@@ -959,9 +978,13 @@
       : target
       ? t('home-note-converted')
       : t('home-note-bb');
-    const intervalNote = t('common-bb-interval-note', { min: intervalData.min_sessions });
-    document.getElementById('bb-interval-heading').title = intervalNote;
+    const intervalUnit = moneyIntervals ? target : 'BB';
+    const intervalNote = t('common-bb-interval-note', { unit: intervalUnit, min: intervalData.min_sessions });
+    const intervalHeading = document.getElementById('bb-interval-heading');
+    intervalHeading.textContent = t('common-interval-unit', { unit: intervalUnit });
+    intervalHeading.title = intervalNote;
     document.getElementById('ranking-note').textContent += ` ${intervalNote}`;
+    if (ratioWords) document.getElementById('ranking-note').textContent += ` ${ratioWords.note}`;
     if (profile) document.getElementById('ranking-note').textContent += ` ${t('home-note-drawdown')}`;
     renderFilterStatus();
     writeViewHash(encodeView(currentView()));
@@ -1079,6 +1102,7 @@
       target,
       scope: scope.value,
       rates: ratesByTarget.get(target) || {},
+      ratio: ratioText(target),
     };
     const converted = target && scope.value === 'converted';
     const posterRows = resultRows.map(row => {
@@ -1090,6 +1114,7 @@
         played_minutes: row.played_minutes,
         pnl_bb: row.pnl_bb,
       };
+      out.win_loss = row.win_loss;
       if (!target) return out; // BB mode — no amount/hourly
       // Use display values matching what's rendered in the table.
       // amountText / hourlyText already carry the sign via fixedFraction.
